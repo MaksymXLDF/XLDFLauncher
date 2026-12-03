@@ -39,8 +39,8 @@ nav { display: grid; gap: 5px; }
 .identity:hover { background: #2c2441; }
 .dot { width: 7px; height: 7px; border-radius: 100%; background: #aa8bff; }
 .content { max-width: 1180px; padding: 27px 35px 32px; margin-inline: auto; }
-.hero { height: clamp(220px, 39vh, 355px); position: relative; overflow: hidden; isolation: isolate; display: flex; align-items: flex-end; border-radius: 18px; border: 1px solid #4b3d6a; background: #0f0d1a; }
-.hero::before { content: ""; position: absolute; z-index: -1; inset: 0 0 0 38%; background: linear-gradient(90deg, #0f0d1a, transparent 20%), url("hero.webp") center / auto 100% no-repeat; }
+.hero { height: clamp(220px, 39vh, 355px); position: relative; overflow: hidden; isolation: isolate; display: flex; align-items: flex-end; border-radius: 18px; border: 1px solid #4b3d6a; background: #26203e url("hero.webp") center 54% / cover no-repeat; }
+.hero::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(90deg, rgba(15,12,27,.89), rgba(19,14,32,.46) 53%, transparent 85%), linear-gradient(0deg, rgba(16,12,28,.84), transparent 64%); }
 .hero-copy { padding: 36px 38px 39px; }
 .edition { font-size: 12px; display: inline-flex; align-items: center; gap: 7px; color: #e9e0ff; font-weight: 600; }
 .edition svg { color: #c8b4ff; width: 17px; height: 17px; }
