@@ -8,6 +8,33 @@ const sectionNames = { home: 'Гра', settings: 'Налаштування', acc
 let data;
 let noticeTimer;
 let view = 'home';
+let optionWrites = Promise.resolve();
+
+const currentVersion = () => data.versions.find(version => version.id === data.config.version);
+
+function renderLaunchOptions() {
+  el('version-select').value = data.config.version;
+  el('nickname').value = data.config.demo ? data.config.nickname : data.accountName;
+  el('nickname').readOnly = !data.config.demo;
+  el('nickname-hint').textContent = data.config.demo
+    ? 'Нік використовується в демоверсії.'
+    : 'Нік підтягується з профілю Minecraft.';
+}
+
+function saveLaunchOptions() {
+  const update = {
+    version: el('version-select').value,
+    nickname: data.config.demo ? el('nickname').value.trim() : data.config.nickname
+  };
+  const task = optionWrites.then(async () => {
+    if (update.version === data.config.version && update.nickname === data.config.nickname) return;
+    data.config = await api.saveOptions(update);
+    renderHome();
+    renderSettings();
+  });
+  optionWrites = task.catch(() => {});
+  return task;
+}
 
 function errorText(error) {
   return (error?.message || 'Сталася невідома помилка.').replace(/^Error invoking remote method '[^']+': Error: /, '');
@@ -66,7 +93,9 @@ function renderSettings() {
   el('ram-max').textContent = ramDisplay(data.maxRamMb);
   el('system-memory').textContent = 'У системі доступно ' + ramDisplay(data.totalRamMb);
   el('game-dir').value = config.gameDir;
-  el('java-path').value = config.javaPath;
+  const { javaMajor } = currentVersion();
+  el('java-label').textContent = 'Java ' + javaMajor;
+  el('java-path').value = config.javaPaths[javaMajor] || '';
   el('custom-resolution').checked = config.customResolution;
   el('fullscreen').checked = config.fullscreen;
   el('hide-on-launch').checked = config.hideOnLaunch;
@@ -80,6 +109,7 @@ function renderHome() {
   el('home-folder').textContent = dir.split(/[\\/]/).filter(Boolean).at(-1) || 'Вибрати папку';
   el('home-folder').title = dir;
   el('home-ram').textContent = ramDisplay(data.config.ramMb);
+  el('hero-version').textContent = data.config.version;
   el('identity-label').textContent = data.config.demo ? 'Демоверсія' : data.accountName;
   el('play-text').textContent = data.config.demo ? 'Грати демо' : 'Грати';
   el('build-number').textContent = data.launcherVersion;
@@ -103,6 +133,8 @@ function renderStatus(status) {
   el('cancel').hidden = !preparing;
   el('cancel').disabled = false;
   el('save-settings').disabled = active;
+  el('version-select').disabled = active;
+  el('nickname').disabled = active;
   renderAuth(data.authStatus);
 }
 
@@ -153,7 +185,9 @@ async function browseFolder(input) {
 }
 
 async function useProfile(demo) {
+  await optionWrites;
   data.config = await api.save({ ...data.config, demo });
+  renderLaunchOptions();
   renderHome();
   renderAuth(data.authStatus);
   displayPage('home');
@@ -161,6 +195,10 @@ async function useProfile(demo) {
 
 async function ready() {
   data = await api.state();
+  for (const version of data.versions) {
+    el('version-select').add(new Option(version.id, version.id));
+  }
+  renderLaunchOptions();
   renderHome();
   renderSettings();
   renderStatus(data.status);
@@ -198,11 +236,13 @@ el('browse-java').addEventListener('click', act(async () => {
 }, 'settings-message'));
 el('reset-java').addEventListener('click', () => { el('java-path').value = ''; });
 el('settings-form').addEventListener('submit', act(async () => {
+  await optionWrites;
+  const { javaMajor } = currentVersion();
   data.config = await api.save({
     ...data.config,
     ramMb: Number(el('ram').value),
     gameDir: el('game-dir').value,
-    javaPath: el('java-path').value,
+    javaPaths: { ...data.config.javaPaths, [javaMajor]: el('java-path').value },
     customResolution: el('custom-resolution').checked,
     width: el('width').value,
     height: el('height').value,
@@ -213,7 +253,18 @@ el('settings-form').addEventListener('submit', act(async () => {
   renderHome();
   formMessage('settings-message', 'Налаштування збережено');
 }, 'settings-message'));
-el('play').addEventListener('click', act(() => api.play()));
+el('launch-options').addEventListener('submit', act(saveLaunchOptions));
+el('version-select').addEventListener('change', act(async () => {
+  await saveLaunchOptions();
+}));
+el('nickname').addEventListener('change', act(async () => {
+  if (el('nickname').reportValidity()) await saveLaunchOptions();
+}));
+el('play').addEventListener('click', act(async () => {
+  if (!el('launch-options').reportValidity()) return;
+  await saveLaunchOptions();
+  await api.play();
+}));
 el('cancel').addEventListener('click', act(async () => {
   el('cancel').disabled = true;
   await api.cancel();
@@ -230,7 +281,9 @@ el('copy-code').addEventListener('click', act(async () => {
 el('use-demo').addEventListener('click', act(() => useProfile(true), 'account-message'));
 el('use-account').addEventListener('click', act(() => useProfile(false), 'account-message'));
 el('sign-out').addEventListener('click', act(async () => {
+  await optionWrites;
   data = await api.signOut();
+  renderLaunchOptions();
   renderAuth(data.authStatus);
   renderHome();
 }, 'account-message'));

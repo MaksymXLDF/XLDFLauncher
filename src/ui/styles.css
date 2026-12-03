@@ -11,10 +11,10 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; }
-button, input { font: inherit; }
+button, input, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
-button, input, pre { outline-offset: 4px; }
+button, input, select, pre { outline-offset: 4px; }
 :focus-visible { outline: 2px solid #c2aeff; }
 svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
@@ -39,7 +39,7 @@ nav { display: grid; gap: 5px; }
 .identity:hover { background: #2c2441; }
 .dot { width: 7px; height: 7px; border-radius: 100%; background: #aa8bff; }
 .content { max-width: 1180px; padding: 27px 35px 32px; margin-inline: auto; }
-.hero { height: clamp(245px, 43vh, 412px); position: relative; overflow: hidden; isolation: isolate; display: flex; align-items: flex-end; border-radius: 18px; border: 1px solid #4b3d6a; background: #26203e url("hero.webp") center 54% / cover no-repeat; }
+.hero { height: clamp(220px, 39vh, 355px); position: relative; overflow: hidden; isolation: isolate; display: flex; align-items: flex-end; border-radius: 18px; border: 1px solid #4b3d6a; background: #26203e url("hero.webp") center 54% / cover no-repeat; }
 .hero::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(90deg, rgba(15,12,27,.89), rgba(19,14,32,.46) 53%, transparent 85%), linear-gradient(0deg, rgba(16,12,28,.84), transparent 64%); }
 .hero-copy { padding: 36px 38px 39px; }
 .edition { font-size: 12px; display: inline-flex; align-items: center; gap: 7px; color: #e9e0ff; font-weight: 600; }
@@ -47,7 +47,7 @@ nav { display: grid; gap: 5px; }
 .hero h1 { font-size: clamp(45px,6vw,79px); font-weight: 750; line-height: 1.04; letter-spacing: -.067em; margin: 7px 0 10px; text-shadow: 0 2px 20px #130f28; }
 .hero p { font-size: 18px; color: #eee8ff; }
 .hero p span { color: #c1aafc; margin: 0 5px; }
-.launch-card { margin-top: 16px; display: flex; align-items: center; gap: 12px; min-height: 88px; }
+.launch-card { margin-top: 9px; display: flex; align-items: center; gap: 12px; min-height: 88px; }
 .launch-details { flex: 1; min-width: 0; }
 .status-line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .status-line strong { font-size: 16px; color: #f5f1ff; }
@@ -85,7 +85,7 @@ progress::-webkit-progress-value { background: #b99eff; border-radius: 8px; }
 .value-pill { color: #dfd1ff; border: 1px solid #51446c; background: #2a2140; padding: 5px 10px; border-radius: 8px; font-size: 13px; white-space: nowrap; font-weight: 650; }
 input[type="range"] { width: 100%; display: block; accent-color: #b698ff; margin: 12px 0 4px; height: 20px; cursor: pointer; }
 .range-captions { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
-input[type="text"], input[type="number"] { border: 1px solid #34364b; border-radius: 8px; background: #121420; padding: 9px 11px; color: #f3efff; min-width: 0; width: 100%; }
+input[type="text"], input[type="number"], select { border: 1px solid #34364b; border-radius: 8px; background: #121420; padding: 9px 11px; color: #f3efff; min-width: 0; width: 100%; }
 input::placeholder { color: #aaa8bc; }
 input:disabled { opacity: .55; }
 .input-row { display: flex; align-items: stretch; gap: 8px; }
@@ -120,3 +120,19 @@ dialog .form-footer { margin-top: 14px; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+
+.launch-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 14px;
+  margin-top: 14px;
+  padding: 12px 14px 9px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+}
+.launch-options label { font-size: 13px; font-weight: 650; }
+.launch-options :is(select, input) { display: block; margin-top: 5px; font-size: 14px; }
+.launch-options select:not(:disabled) { cursor: pointer; }
+.launch-hint { grid-column: 2; color: var(--muted); font-size: 11px; }

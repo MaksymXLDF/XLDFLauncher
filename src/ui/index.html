@@ -37,7 +37,7 @@
       </nav>
       <div class="sidebar-footer">
         <button class="nav-item" id="open-folder"><svg><use href="#folder"/></svg>Папка Minecraft</button>
-        <small>XLDF Launcher <span id="build-number">1.0.0</span></small>
+        <small>XLDF Launcher <span id="build-number">1.1.0</span></small>
       </div>
     </aside>
 
@@ -52,9 +52,19 @@
             <div class="hero-copy">
               <span class="edition"><svg><use href="#cube"/></svg> Java Edition</span>
               <h1>Minecraft</h1>
-              <p>1.16.5 <span>·</span> Vanilla</p>
+              <p><strong id="hero-version">1.16.5</strong> <span>·</span> Vanilla</p>
             </div>
           </div>
+          <form class="launch-options" id="launch-options">
+            <label for="version-select">Версія Minecraft
+              <select id="version-select" required></select>
+            </label>
+            <label for="nickname">Нік гравця
+              <input id="nickname" type="text" maxlength="16" minlength="3" pattern="[A-Za-z0-9_]{3,16}"
+                spellcheck="false" autocomplete="off" required aria-describedby="nickname-hint">
+            </label>
+            <small id="nickname-hint" class="launch-hint">Нік використовується в демоверсії.</small>
+          </form>
           <div class="launch-card">
             <div class="launch-details">
               <div class="status-line">
@@ -82,7 +92,7 @@
         </section>
 
         <section class="page" id="settings" hidden>
-          <div class="page-title"><h1>Налаштування</h1><p>Параметри запуску Minecraft 1.16.5</p></div>
+          <div class="page-title"><h1>Налаштування</h1><p>Параметри запуску Minecraft</p></div>
           <form id="settings-form">
             <div class="settings-card">
               <div class="setting-heading">
@@ -98,7 +108,7 @@
                 <input type="text" id="game-dir" readonly>
                 <button type="button" class="secondary" id="browse-game">Вибрати</button>
               </div>
-              <label for="java-path">Java 8</label>
+              <label for="java-path" id="java-label">Java</label>
               <div class="input-row">
                 <input type="text" id="java-path" placeholder="Автоматичне завантаження" readonly>
                 <button type="button" class="secondary" id="browse-java">Вибрати</button>
@@ -147,7 +157,7 @@
           </div>
           <div class="settings-card">
             <h2>Демоверсія</h2>
-            <p>Спробуйте Minecraft 1.16.5 у демонстраційному світі.</p>
+            <p>Спробуйте вибрану версію Minecraft у демонстраційному світі.</p>
             <button class="secondary" id="use-demo">Вибрати демоверсію</button>
           </div>
         </section>

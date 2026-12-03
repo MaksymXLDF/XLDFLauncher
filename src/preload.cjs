@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('xldf', {
   chooseGameDir: () => invoke('chooseGameDir'),
   chooseJava: () => invoke('chooseJava'),
   save: settings => invoke('save', settings),
+  saveOptions: options => invoke('saveOptions', options),
   play: () => invoke('play'),
   cancel: () => invoke('cancel'),
   showFolder: folder => invoke('showFolder', folder),

@@ -74,6 +74,9 @@ async function exchange(microsoft, signal) {
     throw new Error('Отримано некоректний профіль Minecraft.');
   }
   return {
+    xuid: /^\d+$/.test(xsts.DisplayClaims?.xui?.[0]?.xid)
+      ? xsts.DisplayClaims.xui[0].xid
+      : '',
     id: response.id,
     name: response.name,
     accessToken: service.access_token,

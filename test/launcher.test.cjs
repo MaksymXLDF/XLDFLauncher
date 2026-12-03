@@ -9,7 +9,9 @@ const { createServer } = require('node:http');
 const { once } = require('node:events');
 const test = require('node:test');
 const { ramLimit, settingValues } = require('../src/settings.cjs');
-const { VERSION, planLibraries, launchArguments } = require('../src/minecraft.cjs');
+const { planLibraries, launchArguments } = require('../src/minecraft.cjs');
+const { DEFAULT_VERSION, versions, getVersion, gameFolder } = require('../src/versions.cjs');
+const { javaMajor, javaMajors } = require('../src/java.cjs');
 const { childPath, download, writeAtomic } = require('../src/files.cjs');
 const { DEMO } = require('../src/account.cjs');
 
@@ -23,6 +25,7 @@ test('RAM stays within the supported system range and maps to the actual JVM lim
 });
 
 const metadata = {
+  id: DEFAULT_VERSION,
   type: 'release',
   mainClass: 'net.minecraft.client.main.Main',
   assetIndex: { id: '1.16' },
@@ -44,13 +47,12 @@ const locations = {
   natives: 'test-natives',
   logConfig: 'test-log-config',
   classpath: 'library.jar;client.jar',
-  launcherVersion: '1.0.0'
+  launcherVersion: '1.1.0'
 };
 
-test('only 1.16.5 launches, with demo, resolution and spaced directory arguments intact', () => {
+test('1.16.5 retains the demo, resolution and spaced directory arguments', () => {
   const settings = settingValues({ ramMb: 4096, customResolution: true }, 6656);
   const args = launchArguments(metadata, settings, DEMO, locations, 'windows');
-  assert.equal(VERSION, '1.16.5');
   assert.ok(args.includes('-Xmx4096M'));
   assert.ok(args.includes('--demo'));
   assert.equal(args[args.indexOf('--version') + 1], '1.16.5');
@@ -60,6 +62,51 @@ test('only 1.16.5 launches, with demo, resolution and spaced directory arguments
   assert.ok(full.includes('--fullscreen'));
   assert.ok(!full.includes('--width'));
   assert.ok(!full.includes('--demo'));
+});
+
+test('all 54 official profiles have intact metadata and can build Windows launch arguments', async () => {
+  assert.equal(versions.length, 54);
+  assert.equal(versions[0].id, '26.3');
+  assert.equal(versions.at(-1).id, '1.12');
+  assert.equal(getVersion('26.4-pre-3'), undefined);
+  for (const version of versions) {
+    const contents = await fs.readFile(path.join(__dirname, '..', 'version', version.id + '.json'));
+    const profile = JSON.parse(contents);
+    assert.equal(profile.id, version.id);
+    assert.equal(profile.type, 'release');
+    assert.equal(createHash('sha1').update(contents).digest('hex'), version.sha1);
+    assert.equal(profile.javaVersion.majorVersion, version.javaMajor);
+    assert.ok(javaMajors.includes(String(version.javaMajor)));
+    const demoConfig = settingValues({ version: version.id, nickname: 'XLDF_Test', customResolution: true }, 6656);
+    const demoArgs = launchArguments(profile, demoConfig, { ...DEMO, name: demoConfig.nickname }, locations, 'windows');
+    assert.equal(demoArgs[demoArgs.indexOf('--version') + 1], version.id);
+    assert.equal(demoArgs[demoArgs.indexOf('--username') + 1], 'XLDF_Test');
+    assert.ok(demoArgs.includes('--demo'));
+    assert.ok(demoArgs.includes('--width'));
+    assert.ok(demoArgs.includes('-cp'));
+    const owned = launchArguments(profile, demoConfig, { name: 'OfficialName', id: DEMO.id, accessToken: 'test', xuid: '42', demo: false }, locations, 'windows');
+    assert.equal(owned[owned.indexOf('--username') + 1], 'OfficialName');
+    assert.ok(!owned.includes('--demo'));
+    if (owned.includes('--xuid')) assert.equal(owned[owned.indexOf('--xuid') + 1], '42');
+    const plan = planLibraries(profile, path.join(os.tmpdir(), 'xldf-libraries'), 'windows');
+    assert.ok(plan.artifacts.length > 20);
+    assert.ok(!plan.artifacts.some(entry => /natives-windows-(x86|arm64)\.jar$/.test(entry.file)));
+  }
+});
+
+test('existing Java 8 settings and worlds retain their original version paths', () => {
+  const folder = path.join(os.tmpdir(), 'xldf-user');
+  const oldJava = path.join(folder, 'jre', 'bin', 'java.exe');
+  const old = settingValues({ gameDir: folder, javaPath: oldJava }, 8192);
+  assert.equal(old.version, '1.16.5');
+  assert.equal(old.javaPaths[8], oldJava);
+  assert.equal(gameFolder(old), path.join(folder, 'demo'));
+  const newest = settingValues({ ...old, version: '26.3', nickname: 'Max_123' }, 8192);
+  assert.equal(newest.nickname, 'Max_123');
+  assert.equal(newest.javaPaths[25], undefined);
+  assert.equal(gameFolder(newest), path.join(folder, 'instances', '26.3', 'demo'));
+  assert.equal(javaMajor('openjdk version "1.8.0_514"'), 8);
+  assert.equal(javaMajor('openjdk version "25.0.5"'), 25);
 });
 
 test('Windows natives are selected and the old Log4j jars are replaced', () => {

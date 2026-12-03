@@ -2,20 +2,18 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { spawn, execFile } = require('node:child_process');
-const { promisify } = require('node:util');
-const { childPath, download, downloadGroup, jsonRequest, fileExists, unzipTo, writeAtomic } = require('./files.cjs');
+const { spawn } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const os = require('node:os');
+const { childPath, download, downloadGroup, unzipTo, writeAtomic } = require('./files.cjs');
+const { getVersion, gameFolder } = require('./versions.cjs');
+const { prepareJava } = require('./java.cjs');
 
-const VERSION = '1.16.5';
-const META = {
-  url: 'https://piston-meta.mojang.com/v1/packages/fba9f7833e858a1257d810d21a3a9e3c967f9077/1.16.5.json',
-  sha1: 'fba9f7833e858a1257d810d21a3a9e3c967f9077'
-};
 const LOG4J = {
   api: 'f1810a4704ccce019d02bba029dc02a4f2ac0c997f647b465e7d409c1927f822',
-  core: '2ec8c3bf5a6d7c89be8620116a2fc973f7dda1ad0261ad393c4d4726edfd3dcb'
+  core: '2ec8c3bf5a6d7c89be8620116a2fc973f7dda1ad0261ad393c4d4726edfd3dcb',
+  'slf4j18-impl': '1696ef4dd26a6c2b8a11646882e5210ccb9887600f317b153f9963b629f23c06'
 };
-const exec = promisify(execFile);
 const PLATFORM = { win32: 'windows', darwin: 'osx', linux: 'linux' }[process.platform];
 
 function allowed(rules, features = {}, platform = PLATFORM) {
@@ -23,6 +21,8 @@ function allowed(rules, features = {}, platform = PLATFORM) {
   let result = false;
   for (const rule of rules) {
     if (rule.os?.name && rule.os.name !== platform) continue;
+    if (rule.os?.arch && rule.os.arch !== (process.arch === 'ia32' ? 'x86' : process.arch)) continue;
+    if (rule.os?.version && !new RegExp(rule.os.version).test(os.release())) continue;
     if (rule.features && !Object.entries(rule.features).every(([key, value]) => Boolean(features[key]) === value)) continue;
     result = rule.action === 'allow';
   }
@@ -34,10 +34,14 @@ function planLibraries(metadata, libraryRoot, platform) {
   const natives = [];
   for (const library of metadata.libraries) {
     if (!allowed(library.rules, {}, platform)) continue;
+    // The current Windows build runs a 64-bit Intel/AMD JVM. Avoid placing
+    // alternate architecture native DLLs earlier in its classpath.
+    if (/:natives-[^:]+-(?:x86|arm32|arm64|ppc64le|riscv64)$/.test(library.name)) continue;
     let artifact = library.downloads.artifact;
-    const part = /^org\.apache\.logging\.log4j:log4j-(api|core):2\.8\.1$/.exec(library.name)?.[1];
+    const part = /^org\.apache\.logging\.log4j:log4j-(api|core|slf4j18-impl):2\.(?:8\.1|14\.1|17\.0)$/.exec(library.name)?.[1];
     if (part) {
-      const relative = `org/apache/logging/log4j/log4j-${part}/2.26.1/log4j-${part}-2.26.1.jar`;
+      const fixed = part === 'slf4j18-impl' ? '2.17.2' : '2.26.1';
+      const relative = `org/apache/logging/log4j/log4j-${part}/${fixed}/log4j-${part}-${fixed}.jar`;
       artifact = {
         path: relative,
         url: 'https://repo.maven.apache.org/maven2/' + relative,
@@ -71,13 +75,15 @@ function launchArguments(metadata, config, profile, locations, platform = PLATFO
     has_custom_resolution: config.customResolution && !config.fullscreen
   };
   const values = {
+    clientid: profile.clientId || '',
+    auth_xuid: profile.xuid || '',
     auth_player_name: profile.name,
     auth_uuid: profile.id,
     auth_access_token: profile.accessToken,
     user_type: 'msa',
     launcher_name: 'XLDF',
     launcher_version: locations.launcherVersion,
-    version_name: VERSION,
+    version_name: metadata.id,
     version_type: metadata.type,
     game_directory: locations.game,
     assets_root: locations.assets,
@@ -87,8 +93,14 @@ function launchArguments(metadata, config, profile, locations, platform = PLATFO
     resolution_width: String(config.width),
     resolution_height: String(config.height)
   };
-  const jvm = expandArguments(metadata.arguments.jvm, features, values, platform);
-  const game = expandArguments(metadata.arguments.game, features, values, platform);
+  const legacyJvm = ['-Djava.library.path=${natives_directory}', '-Dminecraft.launcher.brand=${launcher_name}',
+    '-Dminecraft.launcher.version=${launcher_version}', '-cp', '${classpath}'];
+  const jvm = expandArguments(metadata.arguments?.jvm || legacyJvm, features, values, platform);
+  const game = expandArguments(metadata.arguments?.game || metadata.minecraftArguments.split(' '), features, values, platform);
+  if (metadata.minecraftArguments) {
+    if (profile.demo) game.push('--demo');
+    if (features.has_custom_resolution) game.push('--width', values.resolution_width, '--height', values.resolution_height);
+  }
   if (config.fullscreen) game.push('--fullscreen');
   return [
     '-Xms512M', `-Xmx${config.ramMb}M`,
@@ -97,65 +109,26 @@ function launchArguments(metadata, config, profile, locations, platform = PLATFO
   ];
 }
 
-async function prepareJava(config, cache, report, signal) {
-  if (config.javaPath) {
-    const result = await exec(config.javaPath, ['-version'], { timeout: 10000, signal, windowsHide: true })
-      .catch(error => {
-        signal.throwIfAborted();
-        throw new Error(`Помилка запуску Java (${error.code || 'невідома причина'}). Вкажіть робочий java.exe або виберіть автоматичну Java.`);
-      });
-    const version = result.stderr + result.stdout;
-    if (!/version "1\.8\./.test(version) || (process.platform === 'win32' && !/64-Bit/.test(version))) {
-      throw new Error('Для Minecraft 1.16.5 виберіть 64-бітну Java 8 або скористайтеся автоматичним завантаженням.');
-    }
-    return config.javaPath;
-  }
-
-  if (process.platform !== 'win32') throw new Error('Для локальної розробки поза Windows вкажіть шлях до Java 8.');
-  const runtime = path.join(cache, 'java8-windows-x64');
-  const executable = path.join(runtime, 'bin', 'java.exe');
-  if (await fileExists(executable)) return executable;
-  const url = 'https://api.adoptium.net/v3/assets/feature_releases/8/ga?architecture=x64&heap_size=normal&image_type=jre&jvm_impl=hotspot&os=windows&project=jdk&vendor=eclipse&page_size=1';
-  report('Завантаження Java 8', 7, 'Temurin · Windows x64');
-  const releases = await jsonRequest(url, { signal });
-  const archive = releases[0]?.binaries[0]?.package;
-  if (!archive?.link?.startsWith('https://github.com/adoptium/temurin8-binaries/') || !/^[a-f0-9]{64}$/.test(archive.checksum)) {
-    throw new Error('Temurin не повернув архів Java 8. Спробуйте ще раз або вкажіть Java 8 вручну.');
-  }
-  const zip = path.join(cache, 'java8-' + archive.checksum + '.zip');
-  await download({ url: archive.link, sha256: archive.checksum, size: archive.size }, zip, signal);
-  report('Встановлення Java 8', 15);
-  const temporary = await fs.mkdtemp(path.join(cache, 'java8-tmp-'));
-  try {
-    await unzipTo(zip, temporary, signal);
-    const folders = await fs.readdir(temporary, { withFileTypes: true });
-    const jarHome = folders.find(item => item.isDirectory());
-    if (!jarHome) throw new Error('Архів Java 8 має невідому структуру.');
-    const extracted = path.join(temporary, jarHome.name);
-    if (!await fileExists(path.join(extracted, 'bin', 'java.exe'))) throw new Error('В архіві Java 8 відсутній java.exe.');
-    signal.throwIfAborted();
-    await fs.rename(extracted, runtime);
-  } finally {
-    await fs.rm(temporary, { recursive: true, force: true });
-  }
-  await fs.rm(zip, { force: true });
-  return executable;
-}
-
 async function prepareGame(config, profile, launcherVersion, report, signal) {
+  const version = getVersion(config.version);
+  if (!version) throw new Error('Виберіть офіційний реліз Minecraft зі списку.');
   const cache = path.join(config.gameDir, 'launcher-cache');
-  const game = path.join(config.gameDir, profile.demo ? 'demo' : 'game');
+  const game = gameFolder(config);
   const assets = path.join(cache, 'assets');
-  const metadataPath = path.join(cache, 'versions', VERSION + '.json');
+  const versionDir = path.join(config.gameDir, 'version', version.id);
   await fs.mkdir(game, { recursive: true });
 
-  report('Перевірка версії Minecraft', 3, VERSION + ' Vanilla');
-  await download(META, metadataPath, signal);
-  const metadata = JSON.parse(await fs.readFile(metadataPath, 'utf8'));
-  const java = await prepareJava(config, cache, report, signal);
+  report('Перевірка версії Minecraft', 3, version.id + ' Vanilla');
+  const bytes = await fs.readFile(path.join(__dirname, '..', 'version', version.id + '.json'));
+  if (createHash('sha1').update(bytes).digest('hex') !== version.sha1) {
+    throw new Error(`Профіль Minecraft ${version.id} пошкоджено. Перевстановіть XLDF Launcher.`);
+  }
+  const metadata = JSON.parse(bytes);
+  await writeAtomic(path.join(versionDir, version.id + '.json'), bytes);
+  const java = await prepareJava(config, version.javaMajor, report, signal);
 
   const { artifacts, natives } = planLibraries(metadata, path.join(cache, 'libraries'), PLATFORM);
-  const client = { ...metadata.downloads.client, file: path.join(cache, 'versions', VERSION + '.jar') };
+  const client = { ...metadata.downloads.client, file: path.join(versionDir, version.id + '.jar') };
   await downloadGroup([client, ...artifacts, ...natives], (done, total) => {
     report('Перевірка гри та бібліотек', 20 + 33 * done / total, `${done} / ${total} файлів`);
   }, signal);
@@ -227,4 +200,4 @@ async function runGame(prepared, accessToken, onStarted, onLog) {
   }
 }
 
-module.exports = { VERSION, allowed, planLibraries, launchArguments, prepareGame, runGame };
+module.exports = { allowed, planLibraries, launchArguments, prepareGame, runGame };

@@ -81,7 +81,7 @@ async function download(item, file, signal) {
   const temporary = file + '.' + randomUUID() + '.part';
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const downloadSignal = requestSignal(signal, 180_000);
+      const downloadSignal = requestSignal(signal, item.timeoutMs ?? 180_000);
       const response = await fetch(item.url, { signal: downloadSignal });
       if (!response.ok || !response.body) {
         await response.body?.cancel();

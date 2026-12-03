@@ -1,6 +1,18 @@
 'use strict';
 
 const path = require('node:path');
+const { DEFAULT_VERSION, getVersion } = require('./versions.cjs');
+const { javaMajors } = require('./java.cjs');
+
+const DEFAULT_NICKNAME = 'Player';
+
+function validNickname(value) {
+  return typeof value === 'string' && /^[a-z0-9_]{3,16}$/i.test(value);
+}
+
+function absolutePath(value) {
+  return typeof value === 'string' && path.isAbsolute(value) ? value : '';
+}
 
 function ramLimit(totalBytes) {
   const maximum = Math.floor((totalBytes / 1048576 - 1536) / 256) * 256;
@@ -14,11 +26,16 @@ function number(value, fallback, minimum, maximum) {
 
 function settingValues(raw, maximumRam) {
   const stored = raw && typeof raw === 'object' ? raw : {};
-  const gameDir = typeof stored.gameDir === 'string' && path.isAbsolute(stored.gameDir) ? stored.gameDir : '';
-  const javaPath = typeof stored.javaPath === 'string' && path.isAbsolute(stored.javaPath) ? stored.javaPath : '';
+  const javaPaths = {};
+  for (const major of javaMajors) {
+    const executable = absolutePath(stored.javaPaths?.[major] ?? (major === '8' ? stored.javaPath : ''));
+    if (executable) javaPaths[major] = executable;
+  }
   return {
-    gameDir,
-    javaPath,
+    gameDir: absolutePath(stored.gameDir),
+    javaPaths,
+    version: getVersion(stored.version)?.id || DEFAULT_VERSION,
+    nickname: validNickname(stored.nickname) ? stored.nickname : DEFAULT_NICKNAME,
     ramMb: Math.round(number(stored.ramMb, Math.min(3072, maximumRam), 1024, maximumRam) / 256) * 256,
     customResolution: stored.customResolution === true,
     width: number(stored.width, 1280, 640, 7680),
@@ -29,4 +46,4 @@ function settingValues(raw, maximumRam) {
   };
 }
 
-module.exports = { ramLimit, settingValues };
+module.exports = { ramLimit, settingValues, validNickname };

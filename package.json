@@ -1,8 +1,8 @@
 {
   "name": "xldf-launcher",
   "productName": "XLDF Launcher",
-  "version": "1.0.0",
-  "description": "Desktop launcher for Minecraft Java Edition 1.16.5.",
+  "version": "1.1.0",
+  "description": "Desktop launcher for official Minecraft Java Edition releases 1.12–26.3.",
   "author": "XLDF",
   "private": true,
   "main": "src/main.cjs",
@@ -31,11 +31,20 @@
     },
     "files": [
       "src/**/*",
-      "!src/build-config.local.json"
+      "!src/build-config.local.json",
+      "version/*.json",
+      "java/*.json"
     ],
     "win": {
       "icon": "build/icon.ico",
-      "target": [{ "target": "nsis", "arch": ["x64"] }]
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
     },
     "nsis": {
       "artifactName": "XLDF-Launcher-Setup-${version}-${arch}.${ext}",
@@ -45,7 +54,10 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": false,
-      "installerLanguages": ["uk_UA", "en_US"],
+      "installerLanguages": [
+        "uk_UA",
+        "en_US"
+      ],
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico"
     }

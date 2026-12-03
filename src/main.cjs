@@ -6,8 +6,9 @@ const os = require('node:os');
 const fs = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
 const { readJson, writeAtomic, fileExists } = require('./files.cjs');
-const { ramLimit, settingValues } = require('./settings.cjs');
-const { VERSION, prepareGame, runGame } = require('./minecraft.cjs');
+const { ramLimit, settingValues, validNickname } = require('./settings.cjs');
+const { prepareGame, runGame } = require('./minecraft.cjs');
+const { versions, getVersion, gameFolder } = require('./versions.cjs');
 const { validClientId, signIn, renew, DEMO, LOGIN_URL } = require('./account.cjs');
 
 const INDEX = path.join(__dirname, 'ui', 'index.html');
@@ -47,13 +48,21 @@ function accountName() {
 }
 
 function defaultFolder() {
-  return path.join(app.getPath('documents'), 'XLDF Minecraft');
+  const parent = app.isPackaged ? path.dirname(path.dirname(app.getPath('exe'))) : app.getAppPath();
+  return path.join(parent, 'XLDF Minecraft');
+}
+
+async function createGameFolders(folder) {
+  await fs.mkdir(folder, { recursive: true });
+  await fs.access(folder, fs.constants.W_OK);
+  await fs.mkdir(path.join(folder, 'version'), { recursive: true });
+  await fs.mkdir(path.join(folder, 'java'), { recursive: true });
 }
 
 function snapshot() {
   return {
     config, maxRamMb: MAX_RAM, totalRamMb: Math.floor(os.totalmem() / 1048576),
-    suggestedFolder: defaultFolder(), version: VERSION, launcherVersion: app.getVersion(),
+    suggestedFolder: defaultFolder(), version: config.version, versions, launcherVersion: app.getVersion(),
     accountName: accountName(), accountEnabled: Boolean(clientId), status, authStatus, lastLog, errorAtStartup
   };
 }
@@ -105,8 +114,7 @@ async function saveSettings(update) {
     throw new Error('Виберіть папку Minecraft поза каталогом встановлення XLDF Launcher.');
   }
   if (!settings.demo && !account) throw new Error('Спочатку увійдіть через Microsoft.');
-  await fs.mkdir(settings.gameDir, { recursive: true });
-  await fs.access(settings.gameDir, fs.constants.W_OK);
+  await createGameFolders(settings.gameDir);
   await persist(settings);
   return config;
 }
@@ -121,15 +129,17 @@ async function launch() {
   lastLog = '';
   send('log', { clear: true });
   let prepared;
+  const label = launchConfig.version + ' Vanilla';
   try {
-    showStatus('preparing', 'Підготовка Minecraft', VERSION + ' Vanilla', 1);
-    let profile = DEMO;
+    showStatus('preparing', 'Підготовка Minecraft', label, 1);
+    let profile = { ...DEMO, name: launchConfig.nickname };
     if (!launchConfig.demo) {
       if (!clientId || !account) throw new Error('Увійдіть у Microsoft або виберіть демоверсію.');
       showStatus('preparing', 'Перевірка облікового запису', accountName(), 2);
       profile = await renew(clientId, account, signal);
       signal.throwIfAborted();
       if (profile !== account) await storeAccount(profile);
+      profile = { ...profile, clientId };
     }
     prepared = await prepareGame(launchConfig, profile, app.getVersion(), (...progress) => {
       const [title, percent, detail] = progress;
@@ -139,7 +149,7 @@ async function launch() {
     lastGameFolder = prepared.game;
     const result = await runGame(prepared, profile.accessToken, () => {
       job.running = true;
-      showStatus('running', 'Minecraft запущено', VERSION + ' Vanilla', 100);
+      showStatus('running', 'Minecraft запущено', label, 100);
       if (launchConfig.hideOnLaunch) mainWindow?.hide();
     }, text => {
       lastLog = (lastLog + text).slice(-100_000);
@@ -172,18 +182,24 @@ function registerHandlers() {
       return result.filePaths[0] || '';
     },
     chooseJava: async () => {
+      const required = getVersion(config.version).javaMajor;
       const result = await dialog.showOpenDialog(mainWindow, {
-        title: 'Виберіть Java 8', defaultPath: config.javaPath || undefined,
-        properties: ['openFile'], filters: process.platform === 'win32' ? [{ name: 'Java 8 (java.exe)', extensions: ['exe'] }] : undefined
+        title: `Виберіть Java ${required}`, defaultPath: config.javaPaths[required] || undefined,
+        properties: ['openFile'], filters: process.platform === 'win32' ? [{ name: 'Java (java.exe)', extensions: ['exe'] }] : undefined
       });
       const executable = result.filePaths[0] || '';
       const expected = process.platform === 'win32' ? 'java.exe' : 'java';
       if (executable && path.basename(executable).toLowerCase() !== expected) {
-        throw new Error(`Виберіть файл ${expected} у папці bin інсталяції Java 8.`);
+        throw new Error(`Виберіть файл ${expected} у папці bin інсталяції Java ${required}.`);
       }
       return executable;
     },
     save: saveSettings,
+    saveOptions: async update => {
+      if (!getVersion(update?.version)) throw new Error('Виберіть офіційний реліз Minecraft зі списку.');
+      if (!validNickname(update.nickname)) throw new Error('Нік має містити 3–16 латинських літер, цифр або «_».');
+      return saveSettings({ ...config, version: update.version, nickname: update.nickname });
+    },
     play: launch,
     cancel: () => {
       if (job && !job.running) job.controller.abort();
@@ -191,7 +207,7 @@ function registerHandlers() {
     showFolder: async type => {
       if (!config.gameDir) throw new Error('Спочатку виберіть папку Minecraft.');
       if (type === 'log') {
-        const root = lastGameFolder || path.join(config.gameDir, config.demo ? 'demo' : 'game');
+        const root = lastGameFolder || gameFolder(config);
         const log = path.join(root, 'xldf-console.log');
         if (!await fileExists(log)) throw new Error('Журнал з’явиться після запуску Minecraft.');
         shell.showItemInFolder(log);
@@ -279,6 +295,25 @@ async function initialize() {
     }
   }
   if (!account) config.demo = true;
+  if (config.gameDir) {
+    try {
+      await createGameFolders(config.gameDir);
+    } catch {
+      errorAtStartup = 'Папка Minecraft недоступна. Виберіть іншу в налаштуваннях.';
+    }
+  } else {
+    const adjacent = defaultFolder();
+    try {
+      await saveSettings({ ...config, gameDir: adjacent });
+    } catch {
+      try {
+        await saveSettings({ ...config, gameDir: path.join(app.getPath('documents'), 'XLDF Minecraft') });
+        errorAtStartup = 'Не вдалося записати файли поруч із лаунчером. Створено папку в «Документах».';
+      } catch {
+        errorAtStartup = 'Не вдалося створити папку Minecraft. Виберіть доступну папку.';
+      }
+    }
+  }
   registerHandlers();
   createWindow();
 }

@@ -1,0 +1,326 @@
+[
+  {
+    "id": "26.3",
+    "javaMajor": 25,
+    "sha1": "1b9e8c024b5f63994b6fe842d1adec0ea25bc264",
+    "releaseDate": "2026-09-15"
+  },
+  {
+    "id": "26.2",
+    "javaMajor": 25,
+    "sha1": "014ad484f47f238930708435310d64482631a969",
+    "releaseDate": "2026-06-16"
+  },
+  {
+    "id": "26.1.2",
+    "javaMajor": 25,
+    "sha1": "2e24cd7bdce60b3877c9099e16bd1da74e5eb6b7",
+    "releaseDate": "2026-04-09"
+  },
+  {
+    "id": "26.1.1",
+    "javaMajor": 25,
+    "sha1": "e5371d433710dca37a371b6f6f938f6c45f85643",
+    "releaseDate": "2026-04-01"
+  },
+  {
+    "id": "26.1",
+    "javaMajor": 25,
+    "sha1": "4d43f0a7dce9c5ed3d23de550070114d8e09a65b",
+    "releaseDate": "2026-03-24"
+  },
+  {
+    "id": "1.21.11",
+    "javaMajor": 21,
+    "sha1": "c31ecfe312733cd148b29153a67639c60c640b0f",
+    "releaseDate": "2025-12-09"
+  },
+  {
+    "id": "1.21.10",
+    "javaMajor": 21,
+    "sha1": "e64d5f0e02f5b6d6a7a5eefc11419d33ca120ad9",
+    "releaseDate": "2025-10-07"
+  },
+  {
+    "id": "1.21.9",
+    "javaMajor": 21,
+    "sha1": "13b25aa39f27963559ea88cb9c11eb57f8022dc5",
+    "releaseDate": "2025-09-30"
+  },
+  {
+    "id": "1.21.8",
+    "javaMajor": 21,
+    "sha1": "592a04e0877cc3f7366d7b348fdd3caba7c73447",
+    "releaseDate": "2025-07-17"
+  },
+  {
+    "id": "1.21.7",
+    "javaMajor": 21,
+    "sha1": "acabd0ce56c2ee92524640c7e6c251e40808018d",
+    "releaseDate": "2025-06-30"
+  },
+  {
+    "id": "1.21.6",
+    "javaMajor": 21,
+    "sha1": "ed751bf1f57ef942c50d56627de36b2eca9e2ff9",
+    "releaseDate": "2025-06-17"
+  },
+  {
+    "id": "1.21.5",
+    "javaMajor": 21,
+    "sha1": "503fd8a4d138b3824c75255d62d3cb36e0cca39f",
+    "releaseDate": "2025-03-25"
+  },
+  {
+    "id": "1.21.4",
+    "javaMajor": 21,
+    "sha1": "0d60e4fb1a88854370b1b17da2ce78878f04a00c",
+    "releaseDate": "2024-12-03"
+  },
+  {
+    "id": "1.21.3",
+    "javaMajor": 21,
+    "sha1": "0f1f474a915d7af11c14db0dbf6e502a907d0eb3",
+    "releaseDate": "2024-10-23"
+  },
+  {
+    "id": "1.21.2",
+    "javaMajor": 21,
+    "sha1": "d7b69aa9d943c3047bb8ce5b3b9a15cfacdb4428",
+    "releaseDate": "2024-10-22"
+  },
+  {
+    "id": "1.21.1",
+    "javaMajor": 21,
+    "sha1": "c2edce3f2e7ea75b0bb0cdf778c6876aa00f2b14",
+    "releaseDate": "2024-08-08"
+  },
+  {
+    "id": "1.21",
+    "javaMajor": 21,
+    "sha1": "d09e5b8160a556576b87ba24d75ad9fe8bde8ba2",
+    "releaseDate": "2024-06-13"
+  },
+  {
+    "id": "1.20.6",
+    "javaMajor": 21,
+    "sha1": "4fd5b27829bbdac55f4b31756eebef739d19eff6",
+    "releaseDate": "2024-04-29"
+  },
+  {
+    "id": "1.20.5",
+    "javaMajor": 21,
+    "sha1": "9a6f84b6179af26c20dbc5be4b99d760ebf8c7e0",
+    "releaseDate": "2024-04-23"
+  },
+  {
+    "id": "1.20.4",
+    "javaMajor": 17,
+    "sha1": "5c5f879617ecfd9c4f8c993f6165131d67239c5b",
+    "releaseDate": "2023-12-07"
+  },
+  {
+    "id": "1.20.3",
+    "javaMajor": 17,
+    "sha1": "ba7ccea92ac9d02bd7435ca12d14235610268223",
+    "releaseDate": "2023-12-04"
+  },
+  {
+    "id": "1.20.2",
+    "javaMajor": 17,
+    "sha1": "aabbfb78eb74336e4966f568655883d9ce1185a8",
+    "releaseDate": "2023-09-20"
+  },
+  {
+    "id": "1.20.1",
+    "javaMajor": 17,
+    "sha1": "1da946f192ba586dbbd2b60f1283493caa532a42",
+    "releaseDate": "2023-06-12"
+  },
+  {
+    "id": "1.20",
+    "javaMajor": 17,
+    "sha1": "4c934b83b2c8536bcc30e8921ea91ecb0fa94cfb",
+    "releaseDate": "2023-06-02"
+  },
+  {
+    "id": "1.19.4",
+    "javaMajor": 17,
+    "sha1": "ab9d48621057f09dd9fb8639b69249f285f78550",
+    "releaseDate": "2023-03-14"
+  },
+  {
+    "id": "1.19.3",
+    "javaMajor": 17,
+    "sha1": "df453c50a8cc1a9a453f4b8016c11e3aa584b282",
+    "releaseDate": "2022-12-07"
+  },
+  {
+    "id": "1.19.2",
+    "javaMajor": 17,
+    "sha1": "9ffd2bd611f007a11d9f1429f74b3d01bb8e84eb",
+    "releaseDate": "2022-08-05"
+  },
+  {
+    "id": "1.19.1",
+    "javaMajor": 17,
+    "sha1": "68a9d61fb59bdff45833070b0bd0cbf2aabb39a4",
+    "releaseDate": "2022-07-27"
+  },
+  {
+    "id": "1.19",
+    "javaMajor": 17,
+    "sha1": "a78840abb2308ea20e02f1092dffc410b771379c",
+    "releaseDate": "2022-06-07"
+  },
+  {
+    "id": "1.18.2",
+    "javaMajor": 17,
+    "sha1": "1a561f13f2d007d968f01636e726bbb5aabbf01f",
+    "releaseDate": "2022-02-28"
+  },
+  {
+    "id": "1.18.1",
+    "javaMajor": 17,
+    "sha1": "2acae2f1f84120846115c6e24810791cafa791d1",
+    "releaseDate": "2021-12-10"
+  },
+  {
+    "id": "1.18",
+    "javaMajor": 17,
+    "sha1": "ec767156930dbb04a5aa5444e3a97b33c8a6ca41",
+    "releaseDate": "2021-11-30"
+  },
+  {
+    "id": "1.17.1",
+    "javaMajor": 16,
+    "sha1": "e0e7ab5ed6f55bbd874ef95be3c9356d67e64b57",
+    "releaseDate": "2021-07-06"
+  },
+  {
+    "id": "1.17",
+    "javaMajor": 16,
+    "sha1": "0d9ace8a2ecfd1f4c782786f4b985a499240ff12",
+    "releaseDate": "2021-06-08"
+  },
+  {
+    "id": "1.16.5",
+    "javaMajor": 8,
+    "sha1": "fba9f7833e858a1257d810d21a3a9e3c967f9077",
+    "releaseDate": "2021-01-14"
+  },
+  {
+    "id": "1.16.4",
+    "javaMajor": 8,
+    "sha1": "596ad61fda7612d9edf8881cf81869276bdb7f82",
+    "releaseDate": "2020-10-29"
+  },
+  {
+    "id": "1.16.3",
+    "javaMajor": 8,
+    "sha1": "6485dd131ef68c968041a9f6fd73094b027e42e1",
+    "releaseDate": "2020-09-10"
+  },
+  {
+    "id": "1.16.2",
+    "javaMajor": 8,
+    "sha1": "998d9ef5770d05c20d760dc16cf85151f35009f2",
+    "releaseDate": "2020-08-11"
+  },
+  {
+    "id": "1.16.1",
+    "javaMajor": 8,
+    "sha1": "54fa3af57d041d2771e66d390197b2c0288e697c",
+    "releaseDate": "2020-06-24"
+  },
+  {
+    "id": "1.16",
+    "javaMajor": 8,
+    "sha1": "e9d21d375f9c961f0e9731d4e463306d76e77c48",
+    "releaseDate": "2020-06-23"
+  },
+  {
+    "id": "1.15.2",
+    "javaMajor": 8,
+    "sha1": "e9d0adb8f642abe422909ede50f651b2b58a3573",
+    "releaseDate": "2020-01-17"
+  },
+  {
+    "id": "1.15.1",
+    "javaMajor": 8,
+    "sha1": "18c3063de87ae126b4e017121219ba802be0755b",
+    "releaseDate": "2019-12-16"
+  },
+  {
+    "id": "1.15",
+    "javaMajor": 8,
+    "sha1": "833322370ab320e77717097082effe1d124d48bd",
+    "releaseDate": "2019-12-09"
+  },
+  {
+    "id": "1.14.4",
+    "javaMajor": 8,
+    "sha1": "be146d5f66a3627ed0a87c234c4d8dde8ab35098",
+    "releaseDate": "2019-07-19"
+  },
+  {
+    "id": "1.14.3",
+    "javaMajor": 8,
+    "sha1": "e21618620e02be5a14543d1d17ffdba941d09aa8",
+    "releaseDate": "2019-06-24"
+  },
+  {
+    "id": "1.14.2",
+    "javaMajor": 8,
+    "sha1": "83299b3bf3139ebd9ae5547b3144dcf68d4cb1fd",
+    "releaseDate": "2019-05-27"
+  },
+  {
+    "id": "1.14.1",
+    "javaMajor": 8,
+    "sha1": "183e49ba0fabb5ef8a304f8f5907fa887f40c466",
+    "releaseDate": "2019-05-13"
+  },
+  {
+    "id": "1.14",
+    "javaMajor": 8,
+    "sha1": "0fd01dd81eaa451d3130b1cf025a10f129585b10",
+    "releaseDate": "2019-04-23"
+  },
+  {
+    "id": "1.13.2",
+    "javaMajor": 8,
+    "sha1": "fa3ddc22146c46bfeb0e9d322c6f83b937e25005",
+    "releaseDate": "2018-10-22"
+  },
+  {
+    "id": "1.13.1",
+    "javaMajor": 8,
+    "sha1": "f37fe6f0912ddb7ac3e7d5201a73d56ce170a57f",
+    "releaseDate": "2018-08-22"
+  },
+  {
+    "id": "1.13",
+    "javaMajor": 8,
+    "sha1": "c24c2fd37c8ca2e1c18721e2c77caf4d24c87f92",
+    "releaseDate": "2018-07-18"
+  },
+  {
+    "id": "1.12.2",
+    "javaMajor": 8,
+    "sha1": "832d95b9f40699d4961394dcf6cf549e65f15dc5",
+    "releaseDate": "2017-09-18"
+  },
+  {
+    "id": "1.12.1",
+    "javaMajor": 8,
+    "sha1": "5b3e7d137ea360e1d418f0cf68de160acf93fbff",
+    "releaseDate": "2017-08-03"
+  },
+  {
+    "id": "1.12",
+    "javaMajor": 8,
+    "sha1": "da76e0a25ffccf2765f9e86ce61c063e44b2183b",
+    "releaseDate": "2017-06-02"
+  }
+]
