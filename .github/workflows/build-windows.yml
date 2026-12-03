@@ -2,6 +2,11 @@ name: Build Windows installer
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish the current version as a GitHub Release
+        type: boolean
+        default: true
   push:
     branches: [main, master]
     tags: ['v*']
@@ -15,6 +20,9 @@ jobs:
     name: Windows x64
     runs-on: windows-latest
     timeout-minutes: 20
+    outputs:
+      release_tag: ${{ steps.version.outputs.tag }}
+      release_commit: ${{ steps.version.outputs.commit }}
     env:
       XLDF_MSA_CLIENT_ID: ${{ vars.XLDF_MSA_CLIENT_ID }}
       XLDF_DISCORD_APP_ID: ${{ vars.XLDF_DISCORD_APP_ID }}
@@ -25,6 +33,20 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      - name: Read release version and commit
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$') {
+            throw 'Expected a semantic version in package.json.'
+          }
+          $commit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') {
+            throw 'Could not determine the commit being built.'
+          }
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+          "commit=$commit" >> $env:GITHUB_OUTPUT
       - run: npm ci --no-audit
       - run: npm test
       - run: npm run dist
@@ -58,14 +80,17 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_release)))
     needs: windows
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     concurrency:
-      group: xldf-release-${{ github.ref }}
+      group: xldf-release-${{ needs.windows.outputs.release_tag }}
       cancel-in-progress: false
     steps:
       - uses: actions/download-artifact@v7
@@ -75,16 +100,41 @@ jobs:
       - name: Publish complete update
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.windows.outputs.release_tag }}
+          BUILT_COMMIT: ${{ needs.windows.outputs.release_commit }}
         shell: bash
         run: |
           set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft'); then
+          tag="$RELEASE_TAG"
+          if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null); then
             if [[ "$draft" == "false" ]]; then
-              echo "Release $tag is already published."
+              echo "Release $tag is already published. Bump the package version for the next release."
               exit 0
             fi
-          else
+          fi
+
+          ref_endpoint="repos/$GITHUB_REPOSITORY/git/ref/tags/$tag"
+          object_fields='.object | [.type, .sha] | @tsv'
+          if ! ref=$(gh api "$ref_endpoint" --jq "$object_fields" 2>/dev/null); then
+            if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+              echo "::error::The pushed tag $tag is no longer available."
+              exit 1
+            fi
+            ref=$(gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$tag" -f "sha=$BUILT_COMMIT" --jq "$object_fields")
+          fi
+
+          read -r ref_type ref_sha <<< "$ref"
+          while [[ "$ref_type" == "tag" ]]; do
+            ref=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$ref_sha" --jq "$object_fields")
+            read -r ref_type ref_sha <<< "$ref"
+          done
+          if [[ "$ref_type" != "commit" || "$ref_sha" != "$BUILT_COMMIT" ]]; then
+            echo "::error::Tag $tag points to a different commit. Publish from that commit or bump the package version."
+            exit 1
+          fi
+
+          if [[ "${draft:-}" != "true" ]]; then
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
               --title "XLDF Launcher ${tag#v}" --generate-notes
           fi
