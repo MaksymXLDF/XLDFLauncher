@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 20
     env:
       XLDF_MSA_CLIENT_ID: ${{ vars.XLDF_MSA_CLIENT_ID }}
+      XLDF_DISCORD_APP_ID: ${{ vars.XLDF_DISCORD_APP_ID }}
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v6
@@ -26,21 +27,66 @@ jobs:
           cache: npm
       - run: npm ci --no-audit
       - run: npm test
-      - run: node scripts/configure-build.cjs
       - run: npm run dist
-      - name: Verify and hash the installer
+      - name: Verify installer and update files
         shell: pwsh
         run: |
-          $setup = @(Get-ChildItem -Path dist -Filter 'XLDF-Launcher-Setup-*-x64.exe' -File)
+          $dist = Resolve-Path dist
+          $setup = @(Get-ChildItem -Path $dist -Filter 'XLDF-Launcher-Setup-*-x64.exe' -File)
           if ($setup.Count -ne 1 -or $setup[0].Length -lt 1MB) {
             throw 'The expected Windows x64 installer was not produced.'
           }
+          $manifest = Join-Path $dist 'latest.yml'
+          $blockmap = $setup[0].FullName + '.blockmap'
+          if (!(Test-Path -LiteralPath $manifest -PathType Leaf) -or !(Test-Path -LiteralPath $blockmap -PathType Leaf)) {
+            throw 'The GitHub update manifest or blockmap is missing.'
+          }
+          if (!(Select-String -LiteralPath $manifest -Pattern $setup[0].Name -SimpleMatch -Quiet)) {
+            throw 'The GitHub update manifest references the wrong installer.'
+          }
           $hash = (Get-FileHash -LiteralPath $setup[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          Set-Content -LiteralPath (Join-Path 'dist' 'SHA256.txt') -Encoding ascii -Value "$hash  $($setup[0].Name)"
+          Set-Content -LiteralPath (Join-Path $dist 'SHA256.txt') -Encoding ascii -Value "$hash  $($setup[0].Name)"
       - uses: actions/upload-artifact@v6
         with:
           name: XLDF-Launcher-Windows-x64
           path: |
             dist/XLDF-Launcher-Setup-*-x64.exe
+            dist/XLDF-Launcher-Setup-*-x64.exe.blockmap
+            dist/latest.yml
             dist/SHA256.txt
           if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: xldf-release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: XLDF-Launcher-Windows-x64
+          path: release-assets
+      - name: Publish complete update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft'); then
+            if [[ "$draft" == "false" ]]; then
+              echo "Release $tag is already published."
+              exit 0
+            fi
+          else
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+              --title "XLDF Launcher ${tag#v}" --generate-notes
+          fi
+          gh release upload "$tag" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
