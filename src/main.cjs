@@ -10,7 +10,7 @@ const { ramLimit, settingValues, validNickname } = require('./settings.cjs');
 const { prepareGame, privateLogPath, runGame } = require('./minecraft.cjs');
 const { versions, getVersion } = require('./versions.cjs');
 const { validClientId, signIn, renew, localProfile, LOGIN_URL } = require('./account.cjs');
-const { createPresence, validDiscordAppId } = require('./presence.cjs');
+const { DISCORD_APP_ID, createPresence, validDiscordAppId } = require('./presence.cjs');
 const { createUpdates } = require('./updates.cjs');
 const { configureSignedUpdates } = require('./signed-updater.cjs');
 
@@ -324,7 +324,8 @@ async function initialize() {
   const build = await readJson(path.join(__dirname, 'build-config.json'), {});
   const candidate = [local?.clientId, process.env.XLDF_MSA_CLIENT_ID, build.clientId].find(validClientId);
   clientId = candidate || '';
-  defaultDiscordAppId = [local?.discordAppId, process.env.XLDF_DISCORD_APP_ID, build.discordAppId].find(validDiscordAppId) || '';
+  defaultDiscordAppId = [local?.discordAppId, process.env.XLDF_DISCORD_APP_ID, build.discordAppId].find(validDiscordAppId) || DISCORD_APP_ID;
+  refreshPresence();
   if (clientId && safeStorage.isEncryptionAvailable() && await fileExists(accountFile)) {
     try {
       const stored = JSON.parse(safeStorage.decryptString(await fs.readFile(accountFile)));
@@ -353,7 +354,6 @@ async function initialize() {
       }
     }
   }
-  refreshPresence();
   if (app.isPackaged && process.platform === 'win32' && build.githubRepository) {
     if (build.updatePublicKey) {
       const { autoUpdater } = require('electron-updater');

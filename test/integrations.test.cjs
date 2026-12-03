@@ -4,12 +4,11 @@ const assert = require('node:assert/strict');
 const { createServer } = require('node:net');
 const { EventEmitter, once } = require('node:events');
 const test = require('node:test');
-const { Client } = require('@xhayper/discord-rpc');
-const { createPresence } = require('../src/presence.cjs');
+const { DISCORD_APP_ID, createDiscordClient, createPresence } = require('../src/presence.cjs');
 const { createUpdates } = require('../src/updates.cjs');
 
 test('Discord receives menu, game, menu and clear activity frames over IPC', { timeout: 10000 }, async t => {
-  const applicationId = '123456789012345678';
+  const applicationId = DISCORD_APP_ID;
   const events = new EventEmitter();
   const sockets = new Set();
   let handshake;
@@ -44,10 +43,8 @@ test('Discord receives menu, game, menu and clear activity frames over IPC', { t
     });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const presence = createPresence(id => new Client({
-    clientId: id,
-    transport: { type: 'ipc', pathList: [{ platform: [process.platform], format: () => [server.address().port, '127.0.0.1'] }] }
-  }));
+  const pathList = [{ platform: [process.platform], format: () => [server.address().port, '127.0.0.1'] }];
+  const presence = createPresence(id => createDiscordClient(id, pathList), 25);
   t.after(() => {
     presence.stop();
     for (const socket of sockets) socket.destroy();
@@ -63,9 +60,15 @@ test('Discord receives menu, game, menu and clear activity frames over IPC', { t
   const menu = await activity(() => presence.configure(applicationId));
   assert.equal(handshake.client_id, applicationId);
   assert.equal(menu.details, 'In the Main Menu');
+  assert.equal(menu.status_display_type, 2);
   const playing = await activity(() => presence.update('26.3'));
   assert.equal(playing.details, 'In Game');
   assert.equal(playing.state, 'Minecraft 26.3 · Vanilla');
+  assert.equal(playing.status_display_type, 2);
+  const reconnected = await activity(() => {
+    for (const socket of sockets) socket.destroy();
+  });
+  assert.equal(reconnected.details, 'In Game');
   assert.equal((await activity(() => presence.update())).details, 'In the Main Menu');
   assert.equal(await activity(() => presence.stop()), null);
 });

@@ -1,15 +1,33 @@
 'use strict';
 
+const DISCORD_APP_ID = '1578148855315169380';
+const STATUS_SHOW_DETAILS = 2;
+
 function validDiscordAppId(id) {
   return typeof id === 'string' && /^[1-9][0-9]{16,19}$/.test(id);
 }
 
-function defaultClient(clientId) {
+function createDiscordClient(clientId, pathList) {
   const { Client } = require('@xhayper/discord-rpc');
-  return new Client({ clientId, transport: { type: 'ipc' } });
+  const client = new Client({ clientId, transport: { type: 'ipc', pathList } });
+  const transport = client.transport;
+  transport.on('open', () => {
+    const socket = transport.socket;
+    socket.on('error', () => socket.destroy());
+    socket.once('close', () => {
+      // The IPC transport skips cleanup once the peer has already closed the socket.
+      if (transport.socket !== socket || !transport.isConnected) return;
+      transport.isConnected = false;
+      transport.socket = undefined;
+      clearInterval(transport.heartbeatTimer);
+      clearTimeout(transport.timeoutTimer);
+      transport.emit('close', 'Closed by Discord');
+    });
+  });
+  return client;
 }
 
-function createPresence(createClient = defaultClient, retryMs = 12_000) {
+function createPresence(createClient = createDiscordClient, retryMs = 2_000) {
   let applicationId = '';
   let session;
   let timer;
@@ -41,7 +59,7 @@ function createPresence(createClient = defaultClient, retryMs = 12_000) {
     const next = activity;
     current.pending = true;
     try {
-      await current.client.user.setActivity(next);
+      await current.client.user.setActivity({ ...next, statusDisplayType: STATUS_SHOW_DETAILS });
       current.sent = next;
     } catch {
       disconnect(current);
@@ -95,4 +113,4 @@ function createPresence(createClient = defaultClient, retryMs = 12_000) {
   return { configure, update, stop: () => configure('') };
 }
 
-module.exports = { createPresence, validDiscordAppId };
+module.exports = { DISCORD_APP_ID, createDiscordClient, createPresence, validDiscordAppId };
