@@ -1,0 +1,161 @@
+'use strict';
+
+const fs = require('node:fs/promises');
+const { createReadStream, createWriteStream } = require('node:fs');
+const { createHash, randomUUID } = require('node:crypto');
+const path = require('node:path');
+const { Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
+const { setTimeout: delay } = require('node:timers/promises');
+const yauzl = require('yauzl');
+
+function childPath(root, relative) {
+  const target = path.resolve(root, relative);
+  const difference = path.relative(root, target);
+  if (!difference || difference === '..' || difference.startsWith('..' + path.sep) || path.isAbsolute(difference)) {
+    throw new Error('Отримано некоректний шлях до файлу.');
+  }
+  return target;
+}
+
+async function readJson(file, fallback) {
+  try {
+    return JSON.parse(await fs.readFile(file, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return fallback;
+    throw error;
+  }
+}
+
+async function writeAtomic(file, data) {
+  const temporary = file + '.' + randomUUID() + '.tmp';
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  try {
+    await fs.writeFile(temporary, data, { mode: 0o600 });
+    await fs.rename(temporary, file);
+  } finally {
+    await fs.rm(temporary, { force: true });
+  }
+}
+
+async function fileExists(file) {
+  return fs.stat(file).then(stat => stat.isFile(), error => {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  });
+}
+
+async function matches(file, item, signal) {
+  try {
+    const stat = await fs.stat(file);
+    if (!stat.isFile() || (item.size !== undefined && stat.size !== item.size)) return false;
+    const hash = createHash(item.sha256 ? 'sha256' : 'sha1');
+    for await (const chunk of createReadStream(file, { signal })) hash.update(chunk);
+    return hash.digest('hex') === (item.sha256 || item.sha1);
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+function requestSignal(signal, milliseconds) {
+  const timeout = AbortSignal.timeout(milliseconds);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+async function jsonRequest(url, options = {}) {
+  const response = await fetch(url, { ...options, signal: requestSignal(options.signal, 25_000) });
+  if (!response.ok) {
+    await response.body?.cancel();
+    const error = new Error(`${new URL(url).hostname} повернув помилку HTTP ${response.status}.`);
+    error.status = response.status;
+    throw error;
+  }
+  return response.json();
+}
+
+async function download(item, file, signal) {
+  signal.throwIfAborted();
+  if (await matches(file, item, signal)) return;
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const temporary = file + '.' + randomUUID() + '.part';
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const downloadSignal = requestSignal(signal, 180_000);
+      const response = await fetch(item.url, { signal: downloadSignal });
+      if (!response.ok || !response.body) {
+        await response.body?.cancel();
+        throw new Error(`HTTP ${response.status}`);
+      }
+      await pipeline(Readable.fromWeb(response.body), createWriteStream(temporary, { flags: 'wx' }), { signal: downloadSignal });
+      if (!await matches(temporary, item, signal)) throw new Error('контрольна сума не збігається');
+      await fs.rename(temporary, file);
+      return;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (attempt === 3) throw new Error(`Не вдалося завантажити ${path.basename(file)} (${error.message}).`);
+      await delay(attempt * 500, undefined, { signal });
+    } finally {
+      await fs.rm(temporary, { force: true });
+    }
+  }
+}
+
+async function downloadGroup(items, onProgress, signal) {
+  const jobs = [...new Map(items.map(item => [item.file, item])).values()];
+  const local = new AbortController();
+  const groupSignal = AbortSignal.any([signal, local.signal]);
+  const reportEvery = Math.max(1, Math.floor(jobs.length / 120));
+  let index = 0;
+  let finished = 0;
+  onProgress(0, jobs.length);
+
+  const worker = async () => {
+    try {
+      while (index < jobs.length) {
+        groupSignal.throwIfAborted();
+        const job = jobs[index++];
+        await download(job, job.file, groupSignal);
+        finished++;
+        if (finished % reportEvery === 0 || finished === jobs.length) onProgress(finished, jobs.length);
+      }
+    } catch (error) {
+      local.abort(error);
+      throw error;
+    }
+  };
+  await Promise.allSettled(Array.from({ length: Math.min(jobs.length, 10) }, worker));
+  groupSignal.throwIfAborted();
+}
+
+async function unzipTo(file, destination, signal, excludes = []) {
+  const archive = await yauzl.openPromise(file, { strictFileNames: true });
+  let expanded = 0;
+  try {
+    for await (const entry of archive.eachEntry()) {
+      signal.throwIfAborted();
+      if (excludes.some(prefix => entry.fileName.startsWith(prefix))) continue;
+      const mode = (entry.externalFileAttributes >>> 16) & 0o170000;
+      expanded += entry.uncompressedSize;
+      if (mode === 0o120000 || expanded > 1_000_000_000 || entry.fileName.includes(':')) {
+        throw new Error('Архів містить непідтримувані файли.');
+      }
+      const target = childPath(destination, entry.fileName);
+      if (entry.fileName.endsWith('/')) {
+        await fs.mkdir(target, { recursive: true });
+        continue;
+      }
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      const stream = await archive.openReadStreamPromise(entry);
+      await pipeline(stream, createWriteStream(target), { signal });
+      if (mode === 0o100000 && process.platform !== 'win32') {
+        const permissions = (entry.externalFileAttributes >>> 16) & 0o777;
+        if (permissions) await fs.chmod(target, permissions);
+      }
+    }
+  } finally {
+    archive.close();
+  }
+}
+
+module.exports = { childPath, readJson, writeAtomic, fileExists, download, downloadGroup, jsonRequest, requestSignal, unzipTo };
