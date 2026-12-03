@@ -27,7 +27,7 @@ jobs:
     env:
       XLDF_MSA_CLIENT_ID: ${{ vars.XLDF_MSA_CLIENT_ID }}
       XLDF_DISCORD_APP_ID: ${{ vars.XLDF_DISCORD_APP_ID }}
-      XLDF_UPDATE_PUBLIC_KEY: ${{ vars.XLDF_UPDATE_PUBLIC_KEY }}
+      XLDF_UPDATE_PUBLIC_KEY: ${{ secrets.XLDF_UPDATE_PRIVATE_KEY != '' && vars.XLDF_UPDATE_PUBLIC_KEY || '' }}
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -117,7 +117,7 @@ jobs:
         with:
           name: XLDF-Launcher-Windows-x64
           path: release-assets
-      - name: Publish complete update
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           XLDF_UPDATE_PUBLIC_KEY: ${{ needs.windows.outputs.update_key }}
@@ -135,7 +135,16 @@ jobs:
             fi
           fi
 
-          node scripts/sign-update.cjs release-assets "$tag"
+          installer="XLDF-Launcher-Setup-${tag#v}-x64.exe"
+          assets=("release-assets/$installer" "release-assets/SHA256.txt")
+          latest=false
+          if [[ -n "$XLDF_UPDATE_PUBLIC_KEY" && -n "$XLDF_UPDATE_PRIVATE_KEY" ]]; then
+            node scripts/sign-update.cjs release-assets "$tag"
+            assets+=("release-assets/latest.yml" "release-assets/$installer.blockmap")
+            latest=true
+          else
+            echo "::notice::Publishing an installer for manual download. Set the update variable and secret before the next release to enable auto-updates."
+          fi
 
           ref_endpoint="repos/$GITHUB_REPOSITORY/git/ref/tags/$tag"
           object_fields='.object | [.type, .sha] | @tsv'
@@ -161,6 +170,14 @@ jobs:
           if [[ "${draft:-}" != "true" ]]; then
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
               --title "XLDF Launcher ${tag#v}" --generate-notes
+          elif [[ "$latest" == "false" ]]; then
+            # A draft from an interrupted signed publication might already have these assets.
+            existing=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+            for asset in latest.yml "$installer.blockmap"; do
+              if grep -Fxq "$asset" <<< "$existing"; then
+                gh release delete-asset "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --yes
+              fi
+            done
           fi
-          gh release upload "$tag" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
-          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release upload "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest="$latest"
