@@ -170,7 +170,7 @@ test('a failed download preserves an existing cache entry and the next attempt r
   };
   const file = path.join(dir, 'asset');
   await writeAtomic(file, 'old data');
-  await assert.rejects(download(item, file, signal), /контрольна сума/);
+  await assert.rejects(download(item, file, signal), /checksum mismatch/);
   assert.equal(await fs.readFile(file, 'utf8'), 'old data');
   assert.deepEqual(await fs.readdir(dir), ['asset']);
   serveValid = true;

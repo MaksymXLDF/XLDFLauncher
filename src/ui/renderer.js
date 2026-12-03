@@ -2,9 +2,9 @@
 
 const api = window.xldf;
 const el = id => document.getElementById(id);
-const RAM_FORMAT = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 });
-const ramDisplay = mb => RAM_FORMAT.format(mb / 1024) + ' ГБ';
-const sectionNames = { home: 'Гра', settings: 'Налаштування', account: 'Обліковий запис', logs: 'Журнал' };
+const RAM_FORMAT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const ramDisplay = mb => RAM_FORMAT.format(mb / 1024) + ' GB';
+const sectionNames = { home: 'Play', settings: 'Settings', account: 'Account', logs: 'Logs' };
 let data;
 let noticeTimer;
 let view = 'home';
@@ -18,8 +18,8 @@ function renderLaunchOptions() {
   el('nickname').value = usesLocalProfile() ? data.config.nickname : data.accountName;
   el('nickname').readOnly = !usesLocalProfile();
   el('nickname-hint').textContent = usesLocalProfile()
-    ? 'Нік для локальної гри.'
-    : 'Нік підтягується з профілю Minecraft.';
+    ? 'Name used for local play.'
+    : 'Name from your Minecraft profile.';
 }
 
 function saveLaunchOptions() {
@@ -38,7 +38,7 @@ function saveLaunchOptions() {
 }
 
 function errorText(error) {
-  return (error?.message || 'Сталася невідома помилка.').replace(/^Error invoking remote method '[^']+': Error: /, '');
+  return (error?.message || 'An unknown error occurred.').replace(/^Error invoking remote method '[^']+': Error: /, '');
 }
 
 function showNotice(text) {
@@ -92,7 +92,7 @@ function renderSettings() {
   el('ram').value = config.ramMb;
   el('ram-value').textContent = ramDisplay(config.ramMb);
   el('ram-max').textContent = ramDisplay(data.maxRamMb);
-  el('system-memory').textContent = 'У системі доступно ' + ramDisplay(data.totalRamMb);
+  el('system-memory').textContent = 'Installed memory: ' + ramDisplay(data.totalRamMb);
   el('game-dir').value = config.gameDir;
   const { javaMajor } = currentVersion();
   el('java-label').textContent = 'Java ' + javaMajor;
@@ -102,12 +102,26 @@ function renderSettings() {
   el('hide-on-launch').checked = config.hideOnLaunch;
   el('width').value = config.width;
   el('height').value = config.height;
+  el('discord-enabled').checked = config.discordEnabled;
+  el('discord-id').value = config.discordAppId || '';
+  el('discord-id').placeholder = data.defaultDiscordAppId || 'Enter your Application ID';
   renderResolution();
+}
+
+function renderUpdate(update) {
+  if (!data) return;
+  data.updateStatus = update;
+  el('update-settings-text').textContent = update.text;
+  el('update-banner').hidden = !['checking', 'downloading', 'ready', 'waiting', 'installing', 'error'].includes(update.kind);
+  el('update-text').textContent = update.text;
+  el('update-progress').hidden = !Number.isFinite(update.percent);
+  if (Number.isFinite(update.percent)) el('update-progress').value = update.percent;
+  el('play').disabled = ['preparing', 'running'].includes(data.status.kind) || update.kind === 'installing';
 }
 
 function renderHome() {
   const dir = data.config.gameDir;
-  el('home-folder').textContent = dir.split(/[\\/]/).filter(Boolean).at(-1) || 'Вибрати папку';
+  el('home-folder').textContent = dir.split(/[\\/]/).filter(Boolean).at(-1) || 'Choose folder';
   el('home-folder').title = dir;
   el('home-ram').textContent = ramDisplay(data.config.ramMb);
   el('hero-version').textContent = data.config.version;
@@ -123,13 +137,13 @@ function renderStatus(status) {
   const percent = Math.round(status.percent);
   el('play-status').textContent = status.title;
   el('play-status').classList.toggle('error', status.kind === 'error');
-  el('play-detail').textContent = status.detail || (status.kind === 'idle' ? 'Потрібні файли завантажаться автоматично.' : '');
+  el('play-detail').textContent = status.detail || (status.kind === 'idle' ? 'Required files download automatically.' : '');
   el('progress-label').textContent = percent + '%';
   el('progress-label').hidden = !preparing;
   el('game-progress').hidden = !preparing;
   el('game-progress').value = percent;
   el('play').hidden = preparing;
-  el('play').disabled = active;
+  el('play').disabled = active || data.updateStatus.kind === 'installing';
   el('cancel').hidden = !preparing;
   el('cancel').disabled = false;
   el('save-settings').disabled = active;
@@ -147,10 +161,10 @@ function renderAuth(auth) {
   const active = ['preparing', 'running'].includes(data.status.kind);
 
   el('account-description').textContent = signed
-    ? 'Профіль Minecraft: ' + data.accountName
+    ? 'Minecraft profile: ' + data.accountName
     : data.accountEnabled
-      ? 'Увійдіть у профіль, який має Minecraft Java Edition.'
-      : 'Для входу в цій збірці потрібен Client ID XLDF із доступом до Minecraft Services.';
+      ? 'Sign in with an account that owns Minecraft Java Edition.'
+      : 'This build needs an XLDF client ID with access to Minecraft Services.';
   el('sign-in').hidden = signed || pending;
   el('sign-in').disabled = !data.accountEnabled;
   el('sign-out').hidden = !signed;
@@ -163,9 +177,9 @@ function renderAuth(auth) {
   el('code-value').textContent = auth.code || '';
   el('auth-actions').hidden = pending;
   if (auth.kind === 'error') formMessage('account-message', auth.text, true);
-  if (auth.kind === 'pending') formMessage('account-message', 'Очікування коду Microsoft…');
+  if (auth.kind === 'pending') formMessage('account-message', 'Waiting for a Microsoft code…');
   if (auth.kind === 'code' || auth.kind === 'idle') formMessage('account-message', '');
-  if (auth.kind === 'success') formMessage('account-message', 'Увійшли. Виберіть «Грати з цим профілем».');
+  if (auth.kind === 'success') formMessage('account-message', 'Signed in. Select Use this profile to play.');
 }
 
 function renderLog(update) {
@@ -202,6 +216,7 @@ async function ready() {
   renderHome();
   renderSettings();
   renderStatus(data.status);
+  renderUpdate(data.updateStatus);
   if (data.lastLog) el('log-output').textContent = data.lastLog;
   if (data.errorAtStartup) showNotice(data.errorAtStartup);
   if (!data.config.gameDir) {
@@ -247,11 +262,13 @@ el('settings-form').addEventListener('submit', act(async () => {
     width: el('width').value,
     height: el('height').value,
     fullscreen: el('fullscreen').checked,
-    hideOnLaunch: el('hide-on-launch').checked
+    hideOnLaunch: el('hide-on-launch').checked,
+    discordEnabled: el('discord-enabled').checked,
+    discordAppId: el('discord-id').value.trim()
   });
   renderSettings();
   renderHome();
-  formMessage('settings-message', 'Налаштування збережено');
+  formMessage('settings-message', 'Settings saved');
 }, 'settings-message'));
 el('launch-options').addEventListener('submit', act(saveLaunchOptions));
 el('version-select').addEventListener('change', act(async () => {
@@ -276,7 +293,7 @@ el('cancel-auth').addEventListener('click', act(() => api.cancelSignIn(), 'accou
 el('open-login').addEventListener('click', act(() => api.openLogin(), 'account-message'));
 el('copy-code').addEventListener('click', act(async () => {
   await api.copyCode();
-  formMessage('account-message', 'Код скопійовано');
+  formMessage('account-message', 'Code copied');
 }, 'account-message'));
 el('use-local').addEventListener('click', act(() => useProfile('local'), 'account-message'));
 el('use-account').addEventListener('click', act(() => useProfile('microsoft'), 'account-message'));
@@ -290,9 +307,10 @@ el('sign-out').addEventListener('click', act(async () => {
 
 if (api) {
   api.onStatus(renderStatus);
+  api.onUpdate(renderUpdate);
   api.onAuth(renderAuth);
   api.onLog(renderLog);
   ready().catch(error => showNotice(errorText(error)));
 } else {
-  showNotice('Відкрийте цю сторінку через XLDF Launcher.');
+  showNotice('Open this page from XLDF Launcher.');
 }

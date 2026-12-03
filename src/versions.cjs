@@ -15,7 +15,7 @@ function gameFolder(config) {
   // Preserve worlds and options from XLDF 1.0.0, which only ran 1.16.5.
   if (config.version === DEFAULT_VERSION) return path.join(config.gameDir, mode);
   const version = getVersion(config.version);
-  if (!version) throw new Error('Виберіть офіційний реліз Minecraft зі списку.');
+  if (!version) throw new Error('Choose an official Minecraft release from the list.');
   return path.join(config.gameDir, 'instances', version.id, mode);
 }
 

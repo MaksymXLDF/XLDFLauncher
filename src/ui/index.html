@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="uk">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -29,24 +29,28 @@
         <img src="icon.png" alt="" width="41" height="41">
         <div><strong>XLDF</strong><span>Launcher</span></div>
       </div>
-      <nav aria-label="Розділи лаунчера">
-        <button class="nav-item current" data-page="home" aria-current="page"><svg><use href="#gamepad"/></svg>Гра</button>
-        <button class="nav-item" data-page="settings"><svg><use href="#settings-icon"/></svg>Налаштування</button>
-        <button class="nav-item" data-page="account"><svg><use href="#person"/></svg>Обліковий запис</button>
-        <button class="nav-item" data-page="logs"><svg><use href="#terminal"/></svg>Журнал</button>
+      <nav aria-label="Launcher sections">
+        <button class="nav-item current" data-page="home" aria-current="page"><svg><use href="#gamepad"/></svg>Play</button>
+        <button class="nav-item" data-page="settings"><svg><use href="#settings-icon"/></svg>Settings</button>
+        <button class="nav-item" data-page="account"><svg><use href="#person"/></svg>Account</button>
+        <button class="nav-item" data-page="logs"><svg><use href="#terminal"/></svg>Logs</button>
       </nav>
       <div class="sidebar-footer">
-        <button class="nav-item" id="open-folder"><svg><use href="#folder"/></svg>Папка Minecraft</button>
-        <small>XLDF Launcher <span id="build-number">1.2.0</span></small>
+        <button class="nav-item" id="open-folder"><svg><use href="#folder"/></svg>Minecraft Folder</button>
+        <small>XLDF Launcher <span id="build-number">1.3.0</span></small>
       </div>
     </aside>
 
     <main>
       <header class="topbar">
-        <span id="section-name">Гра</span>
-        <button class="identity" data-page="account"><span class="dot"></span><span id="identity-label">Локальний профіль</span></button>
+        <span id="section-name">Play</span>
+        <button class="identity" data-page="account"><span class="dot"></span><span id="identity-label">Local Profile</span></button>
       </header>
       <div class="content">
+        <div id="update-banner" class="update-banner" role="status" hidden>
+          <span id="update-text"></span>
+          <progress id="update-progress" aria-label="Launcher update progress" max="100" hidden></progress>
+        </div>
         <section class="page" id="home">
           <div class="hero">
             <div class="hero-copy">
@@ -56,117 +60,129 @@
             </div>
           </div>
           <form class="launch-options" id="launch-options">
-            <label for="version-select">Версія Minecraft
+            <label for="version-select">Minecraft Version
               <select id="version-select" required></select>
             </label>
-            <label for="nickname">Нік гравця
+            <label for="nickname">Player Name
               <input id="nickname" type="text" maxlength="16" minlength="3" pattern="[A-Za-z0-9_]{3,16}"
                 spellcheck="false" autocomplete="off" required aria-describedby="nickname-hint">
             </label>
-            <small id="nickname-hint" class="launch-hint">Нік для локальної гри.</small>
+            <small id="nickname-hint" class="launch-hint">Name used for local play.</small>
           </form>
           <div class="launch-card">
             <div class="launch-details">
               <div class="status-line">
-                <strong id="play-status" role="status">Готово до запуску</strong>
+                <strong id="play-status" role="status">Ready to Play</strong>
                 <span id="progress-label" hidden>0%</span>
               </div>
-              <p id="play-detail">Файли гри завантажаться під час першого запуску.</p>
+              <p id="play-detail">Game files download on first launch.</p>
               <progress id="game-progress" value="0" max="100" hidden></progress>
             </div>
-            <button class="primary" id="play"><svg><use href="#play-icon"/></svg><span>Грати</span></button>
-            <button class="secondary" id="cancel" hidden>Скасувати</button>
+            <button class="primary" id="play"><svg><use href="#play-icon"/></svg><span>Play</span></button>
+            <button class="secondary" id="cancel" hidden>Cancel</button>
           </div>
           <div class="quick-actions">
             <button class="quick-card" data-page="settings">
               <span class="tile-icon"><svg><use href="#chip"/></svg></span>
-              <span><strong id="home-ram">3 ГБ</strong><small>Оперативна пам’ять</small></span>
+              <span><strong id="home-ram">3 GB</strong><small>Memory</small></span>
               <svg class="quick-arrow"><use href="#arrow"/></svg>
             </button>
             <button class="quick-card" data-page="settings">
               <span class="tile-icon"><svg><use href="#folder"/></svg></span>
-              <span class="path-label"><strong id="home-folder">XLDF Minecraft</strong><small>Папка гри</small></span>
+              <span class="path-label"><strong id="home-folder">XLDF Minecraft</strong><small>Game Folder</small></span>
               <svg class="quick-arrow"><use href="#arrow"/></svg>
             </button>
           </div>
         </section>
 
         <section class="page" id="settings" hidden>
-          <div class="page-title"><h1>Налаштування</h1><p>Параметри запуску Minecraft</p></div>
+          <div class="page-title"><h1>Settings</h1><p>Minecraft launch settings</p></div>
           <form id="settings-form">
             <div class="settings-card">
               <div class="setting-heading">
-                <div><label for="ram">Оперативна пам’ять для гри</label><p id="system-memory"></p></div>
-                <output id="ram-value" for="ram" class="value-pill">3 ГБ</output>
+                <div><label for="ram">Memory allocated to Minecraft</label><p id="system-memory"></p></div>
+                <output id="ram-value" for="ram" class="value-pill">3 GB</output>
               </div>
               <input id="ram" type="range" min="1024" max="8192" step="256" value="3072">
-              <div class="range-captions"><span>1 ГБ</span><span id="ram-max"></span></div>
+              <div class="range-captions"><span>1 GB</span><span id="ram-max"></span></div>
             </div>
             <div class="settings-card">
-              <label for="game-dir">Папка Minecraft</label>
+              <label for="game-dir">Minecraft Folder</label>
               <div class="input-row">
                 <input type="text" id="game-dir" readonly>
-                <button type="button" class="secondary" id="browse-game">Вибрати</button>
+                <button type="button" class="secondary" id="browse-game">Browse</button>
               </div>
               <label for="java-path" id="java-label">Java</label>
               <div class="input-row">
-                <input type="text" id="java-path" placeholder="Автоматичне завантаження" readonly>
-                <button type="button" class="secondary" id="browse-java">Вибрати</button>
-                <button type="button" class="secondary" id="reset-java">Авто</button>
+                <input type="text" id="java-path" placeholder="Automatic download" readonly>
+                <button type="button" class="secondary" id="browse-java">Browse</button>
+                <button type="button" class="secondary" id="reset-java">Auto</button>
               </div>
             </div>
             <div class="settings-card">
-              <label class="toggle-row"><span>Власний розмір вікна</span><input id="custom-resolution" type="checkbox"></label>
+              <label class="toggle-row"><span>Custom Window Size</span><input id="custom-resolution" type="checkbox"></label>
               <div class="resolution-row">
-                <label>Ширина <input id="width" type="number" min="640" max="7680" value="1280"></label>
+                <label>Width <input id="width" type="number" min="640" max="7680" value="1280"></label>
                 <span aria-hidden="true">×</span>
-                <label>Висота <input id="height" type="number" min="480" max="4320" value="720"></label>
+                <label>Height <input id="height" type="number" min="480" max="4320" value="720"></label>
               </div>
-              <label class="toggle-row"><span>Повноекранний режим</span><input id="fullscreen" type="checkbox"></label>
-              <label class="toggle-row"><span>Приховувати лаунчер після запуску гри</span><input id="hide-on-launch" type="checkbox"></label>
+              <label class="toggle-row"><span>Fullscreen</span><input id="fullscreen" type="checkbox"></label>
+              <label class="toggle-row"><span>Hide launcher while playing</span><input id="hide-on-launch" type="checkbox"></label>
+            </div>
+            <div class="settings-card">
+              <label class="toggle-row"><span>Discord Rich Presence</span><input id="discord-enabled" type="checkbox" checked></label>
+              <label for="discord-id">Discord Application ID</label>
+              <input type="text" id="discord-id" class="discord-id" inputmode="numeric" maxlength="20"
+                pattern="[1-9][0-9]{16,19}" autocomplete="off" placeholder="Enter your Application ID"
+                aria-describedby="discord-hint">
+              <p id="discord-hint">Open the Discord desktop app to show your activity.</p>
+            </div>
+            <div class="settings-card">
+              <h2>Launcher Updates</h2>
+              <p id="update-settings-text"></p>
             </div>
             <div class="form-footer">
-              <button type="submit" class="primary" id="save-settings">Зберегти</button>
+              <button type="submit" class="primary" id="save-settings">Save</button>
               <p id="settings-message" class="form-message" role="status"></p>
             </div>
           </form>
         </section>
 
         <section class="page" id="account" hidden>
-          <div class="page-title"><h1>Обліковий запис</h1><p>Виберіть, як запускати Minecraft.</p></div>
+          <div class="page-title"><h1>Account</h1><p>Choose a profile for Minecraft.</p></div>
           <div class="settings-card">
             <div class="setting-heading">
               <div><h2>Microsoft</h2><p id="account-description"></p></div>
               <span class="tile-icon"><svg><use href="#person"/></svg></span>
             </div>
             <div id="auth-actions" class="account-actions">
-              <button class="primary" id="sign-in">Увійти через Microsoft</button>
-              <button class="secondary" id="use-account" hidden>Грати з цим профілем</button>
-              <button class="secondary" id="sign-out" hidden>Вийти</button>
+              <button class="primary" id="sign-in">Sign in with Microsoft</button>
+              <button class="secondary" id="use-account" hidden>Use this profile</button>
+              <button class="secondary" id="sign-out" hidden>Sign Out</button>
             </div>
             <div id="device-code" class="device-code" hidden>
-              <p>Введіть цей код на сторінці входу Microsoft.</p>
+              <p>Enter this code on the Microsoft sign-in page.</p>
               <strong id="code-value"></strong>
               <div class="account-actions">
-                <button class="primary" id="open-login">Відкрити Microsoft</button>
-                <button class="secondary" id="copy-code">Копіювати код</button>
+                <button class="primary" id="open-login">Open Microsoft</button>
+                <button class="secondary" id="copy-code">Copy Code</button>
               </div>
             </div>
-            <button class="secondary" id="cancel-auth" hidden>Скасувати вхід</button>
+            <button class="secondary" id="cancel-auth" hidden>Cancel Sign-in</button>
             <p id="account-message" class="form-message" role="status"></p>
           </div>
           <div class="settings-card">
-            <h2>Локальний профіль</h2>
-            <p>Грайте у своїх світах із ніком, який обрали в лаунчері.</p>
-            <button class="secondary" id="use-local">Вибрати локальний профіль</button>
+            <h2>Local Profile</h2>
+            <p>Play in your worlds with the name you set in the launcher.</p>
+            <button class="secondary" id="use-local">Use Local Profile</button>
           </div>
         </section>
 
         <section class="page" id="logs" hidden>
-          <div class="page-title"><h1>Журнал</h1><p>Вивід ігрового процесу Minecraft.</p></div>
-          <pre id="log-output" tabindex="0">Тут з’явиться журнал після запуску гри.</pre>
+          <div class="page-title"><h1>Logs</h1><p>Minecraft game output.</p></div>
+          <pre id="log-output" tabindex="0">Game output will appear here after launch.</pre>
           <div class="form-footer">
-            <button class="secondary" id="open-log">Показати файл журналу</button>
+            <button class="secondary" id="open-log">Show Log File</button>
           </div>
         </section>
       </div>
@@ -174,15 +190,15 @@
   </div>
   <dialog id="setup" aria-labelledby="setup-heading">
     <img src="icon.png" alt="" width="55" height="55">
-    <h1 id="setup-heading">Папка Minecraft</h1>
-    <p>Виберіть, куди XLDF завантажуватиме гру, Java та ресурси. Тут також зберігатимуться ваші світи.</p>
-    <label for="setup-dir">Розташування</label>
+    <h1 id="setup-heading">Minecraft Folder</h1>
+    <p>Choose where to store Minecraft, Java, game assets, and your worlds.</p>
+    <label for="setup-dir">Location</label>
     <div class="input-row">
       <input type="text" id="setup-dir" readonly>
-      <button class="secondary" id="browse-setup">Огляд</button>
+      <button class="secondary" id="browse-setup">Browse</button>
     </div>
     <div class="form-footer">
-      <button class="primary" id="finish-setup">Продовжити <svg><use href="#arrow"/></svg></button>
+      <button class="primary" id="finish-setup">Continue <svg><use href="#arrow"/></svg></button>
       <p class="form-message" id="setup-message" role="status"></p>
     </div>
   </dialog>

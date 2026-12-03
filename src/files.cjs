@@ -13,7 +13,7 @@ function childPath(root, relative) {
   const target = path.resolve(root, relative);
   const difference = path.relative(root, target);
   if (!difference || difference === '..' || difference.startsWith('..' + path.sep) || path.isAbsolute(difference)) {
-    throw new Error('Отримано некоректний шлях до файлу.');
+    throw new Error('Received an invalid file path.');
   }
   return target;
 }
@@ -67,7 +67,7 @@ async function jsonRequest(url, options = {}) {
   const response = await fetch(url, { ...options, signal: requestSignal(options.signal, 25_000) });
   if (!response.ok) {
     await response.body?.cancel();
-    const error = new Error(`${new URL(url).hostname} повернув помилку HTTP ${response.status}.`);
+    const error = new Error(`${new URL(url).hostname} returned HTTP ${response.status}.`);
     error.status = response.status;
     throw error;
   }
@@ -90,12 +90,12 @@ async function download(item, file, signal, onDownload) {
         throw new Error(`HTTP ${response.status}`);
       }
       await pipeline(Readable.fromWeb(response.body), createWriteStream(temporary, { flags: 'wx' }), { signal: downloadSignal });
-      if (!await matches(temporary, item, signal)) throw new Error('контрольна сума не збігається');
+      if (!await matches(temporary, item, signal)) throw new Error('checksum mismatch');
       await fs.rename(temporary, file);
       return;
     } catch (error) {
       signal.throwIfAborted();
-      if (attempt === 3) throw new Error(`Не вдалося завантажити ${path.basename(file)} (${error.message}).`);
+      if (attempt === 3) throw new Error(`Could not download ${path.basename(file)} (${error.message}).`);
       await delay(attempt * 500, undefined, { signal });
     } finally {
       await fs.rm(temporary, { force: true });
@@ -147,7 +147,7 @@ async function unzipTo(file, destination, signal, excludes = []) {
       const mode = (entry.externalFileAttributes >>> 16) & 0o170000;
       expanded += entry.uncompressedSize;
       if (mode === 0o120000 || expanded > 1_000_000_000 || entry.fileName.includes(':')) {
-        throw new Error('Архів містить непідтримувані файли.');
+        throw new Error('The archive contains unsupported files.');
       }
       const target = childPath(destination, entry.fileName);
       if (entry.fileName.endsWith('/')) {

@@ -136,3 +136,5 @@ dialog .form-footer { margin-top: 14px; }
 .launch-options :is(select, input) { display: block; margin-top: 5px; font-size: 14px; }
 .launch-options select:not(:disabled) { cursor: pointer; }
 .launch-hint { grid-column: 2; color: var(--muted); font-size: 11px; }
+.update-banner { margin-bottom: 13px; padding: 10px 14px; color: #e4d9ff; background: #241c37; border: 1px solid #47385f; border-radius: 9px; font-size: 13px; }
+.settings-card .discord-id { margin-top: 5px; max-width: 360px; }

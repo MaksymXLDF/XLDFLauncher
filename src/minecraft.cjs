@@ -52,7 +52,7 @@ function planLibraries(metadata, libraryRoot, platform) {
     const key = library.natives?.[platform];
     if (!key) continue;
     const item = library.downloads.classifiers[key];
-    if (!item) throw new Error(`Відсутні системні бібліотеки для ${library.name}.`);
+    if (!item) throw new Error(`Missing native libraries for ${library.name}.`);
     natives.push({ ...item, file: childPath(libraryRoot, item.path), excludes: library.extract?.exclude || ['META-INF/'] });
   }
   return { artifacts, natives };
@@ -64,7 +64,7 @@ function expandArguments(argumentsList, features, values, platform) {
     if (!allowed(entry.rules, features, platform)) return [];
     return Array.isArray(entry.value) ? entry.value : [entry.value];
   }).map(argument => argument.replace(/\$\{([^}]+)\}/g, (_match, key) => {
-    if (!Object.hasOwn(values, key)) throw new Error(`Невідомий параметр запуску: ${key}.`);
+    if (!Object.hasOwn(values, key)) throw new Error(`Unknown launch argument: ${key}.`);
     return values[key];
   }));
 }
@@ -109,21 +109,21 @@ function launchArguments(metadata, config, profile, locations, platform = PLATFO
 
 async function prepareGame(config, profile, launcherVersion, report, signal) {
   const version = getVersion(config.version);
-  if (!version) throw new Error('Виберіть офіційний реліз Minecraft зі списку.');
+  if (!version) throw new Error('Choose an official Minecraft release from the list.');
   const cache = path.join(config.gameDir, 'launcher-cache');
   const game = await createGameFolder(config);
   const assets = path.join(cache, 'assets');
   const versionDir = path.join(config.gameDir, 'version', version.id);
   const groupProgress = (label, start, end) => (done, total, downloading) => {
-    const title = downloading ? 'Завантаження файлів Minecraft' : 'Перевірка збережених файлів Minecraft';
+    const title = downloading ? 'Downloading Minecraft Files' : 'Checking Cached Minecraft Files';
     const percent = total ? start + (end - start) * done / total : end;
-    report(title, percent, `${label} · ${done} / ${total} файлів`);
+    report(title, percent, `${label} · ${done} / ${total} files`);
   };
 
-  report('Перевірка версії Minecraft', 3, version.id + ' Vanilla');
+  report('Checking Minecraft Version', 3, version.id + ' Vanilla');
   const bytes = await fs.readFile(path.join(__dirname, '..', 'version', version.id + '.json'));
   if (createHash('sha1').update(bytes).digest('hex') !== version.sha1) {
-    throw new Error(`Профіль Minecraft ${version.id} пошкоджено. Перевстановіть XLDF Launcher.`);
+    throw new Error(`The Minecraft ${version.id} profile is corrupt. Reinstall XLDF Launcher.`);
   }
   const metadata = JSON.parse(bytes);
   await writeAtomic(path.join(versionDir, version.id + '.json'), bytes);
@@ -131,14 +131,14 @@ async function prepareGame(config, profile, launcherVersion, report, signal) {
 
   const { artifacts, natives } = planLibraries(metadata, path.join(cache, 'libraries'), PLATFORM);
   const client = { ...metadata.downloads.client, file: path.join(versionDir, version.id + '.jar') };
-  await downloadGroup([client, ...artifacts, ...natives], groupProgress('Гра та бібліотеки', 20, 53), signal);
+  await downloadGroup([client, ...artifacts, ...natives], groupProgress('Game and libraries', 20, 53), signal);
 
   const assetIndex = metadata.assetIndex;
   const indexPath = childPath(assets, 'indexes/' + assetIndex.id + '.json');
-  await download(assetIndex, indexPath, signal, () => report('Завантаження файлів Minecraft', 53, 'Індекс ресурсів'));
+  await download(assetIndex, indexPath, signal, () => report('Downloading Minecraft Files', 53, 'Asset index'));
   const index = JSON.parse(await fs.readFile(indexPath, 'utf8'));
   const objects = Object.values(index.objects).map(item => {
-    if (!/^[a-f0-9]{40}$/.test(item.hash)) throw new Error('Індекс ресурсів Minecraft пошкоджено.');
+    if (!/^[a-f0-9]{40}$/.test(item.hash)) throw new Error('The Minecraft asset index is corrupt.');
     const address = item.hash.slice(0, 2) + '/' + item.hash;
     return {
       sha1: item.hash,
@@ -147,9 +147,9 @@ async function prepareGame(config, profile, launcherVersion, report, signal) {
       file: path.join(assets, 'objects', address)
     };
   });
-  await downloadGroup(objects, groupProgress('Текстури, мови й звуки', 54, 95), signal);
+  await downloadGroup(objects, groupProgress('Textures, languages and sounds', 54, 95), signal);
 
-  report('Підготовка до запуску', 97);
+  report('Preparing to Launch', 97);
   const nativeFolder = await fs.mkdtemp(path.join(cache, 'natives-'));
   const cleanup = () => fs.rm(nativeFolder, { recursive: true, force: true });
   try {
@@ -163,7 +163,7 @@ async function prepareGame(config, profile, launcherVersion, report, signal) {
     });
     signal.throwIfAborted();
     if (process.platform === 'win32' && args.join(' ').length + java.length > 30000) {
-      throw new Error('Шлях до папки Minecraft надто довгий. Виберіть коротшу папку в налаштуваннях.');
+      throw new Error('The Minecraft folder path is too long. Choose a shorter path in Settings.');
     }
     return { java, args, game, cleanup };
   } catch (error) {
@@ -176,13 +176,13 @@ async function runGame(prepared, accessToken, onStarted, onLog) {
   const logFile = path.join(prepared.game, 'xldf-console.log');
   const log = await fs.open(logFile, 'w', 0o600);
   const stream = log.createWriteStream();
-  stream.on('error', error => onLog(`[XLDF] Помилка запису журналу: ${error.message}\n`));
+  stream.on('error', error => onLog(`[XLDF] Could not write the log: ${error.message}\n`));
   try {
     const child = spawn(prepared.java, prepared.args, { cwd: prepared.game, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     for (const pipe of [child.stdout, child.stderr]) {
       pipe.setEncoding('utf8');
       pipe.on('data', chunk => {
-        const safe = accessToken.length > 8 ? chunk.replaceAll(accessToken, '[приховано]') : chunk;
+        const safe = accessToken.length > 8 ? chunk.replaceAll(accessToken, '[redacted]') : chunk;
         if (!stream.destroyed) stream.write(safe);
         onLog(safe);
       });

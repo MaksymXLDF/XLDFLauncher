@@ -10,9 +10,12 @@ const { ramLimit, settingValues, validNickname } = require('./settings.cjs');
 const { prepareGame, runGame } = require('./minecraft.cjs');
 const { versions, getVersion, gameFolder } = require('./versions.cjs');
 const { validClientId, signIn, renew, localProfile, LOGIN_URL } = require('./account.cjs');
+const { createPresence, validDiscordAppId } = require('./presence.cjs');
+const { createUpdates } = require('./updates.cjs');
 
 const INDEX = path.join(__dirname, 'ui', 'index.html');
 const MAX_RAM = ramLimit(os.totalmem());
+const presence = createPresence();
 let mainWindow;
 let config;
 let account = null;
@@ -21,13 +24,16 @@ let configFile;
 let accountFile;
 let login;
 let job;
-let status = { kind: 'idle', title: 'Готово до запуску', detail: '', percent: 0 };
+let status = { kind: 'idle', title: 'Ready to Play', detail: '', percent: 0 };
 let authStatus = { kind: 'idle' };
 let lastLog = '';
 let lastGameFolder = '';
 let errorAtStartup = '';
+let defaultDiscordAppId = '';
+let updates;
+let updateStatus = { kind: 'disabled', text: 'Automatic updates are available in GitHub builds.' };
 
-const message = error => error?.message || 'Сталася невідома помилка.';
+const message = error => error?.message || 'An unknown error occurred.';
 
 function send(event, value) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('xldf:' + event, value);
@@ -41,6 +47,15 @@ function showStatus(kind, title, detail = '', percent = 0) {
 function showAuth(value) {
   authStatus = value;
   send('auth', authStatus);
+}
+
+function showUpdate(value) {
+  updateStatus = value;
+  send('update', updateStatus);
+}
+
+function refreshPresence() {
+  presence.configure(config.discordEnabled ? config.discordAppId || defaultDiscordAppId : '');
 }
 
 function accountName() {
@@ -63,13 +78,15 @@ function snapshot() {
   return {
     config, maxRamMb: MAX_RAM, totalRamMb: Math.floor(os.totalmem() / 1048576),
     suggestedFolder: defaultFolder(), version: config.version, versions, launcherVersion: app.getVersion(),
-    accountName: accountName(), accountEnabled: Boolean(clientId), status, authStatus, lastLog, errorAtStartup
+    accountName: accountName(), accountEnabled: Boolean(clientId), status, authStatus, lastLog, errorAtStartup,
+    defaultDiscordAppId, updateStatus
   };
 }
 
 async function persist(settings) {
   await writeAtomic(configFile, JSON.stringify(settings, null, 2) + '\n');
   config = settings;
+  refreshPresence();
 }
 
 async function storeAccount(profile) {
@@ -81,7 +98,7 @@ async function storeAccount(profile) {
 }
 
 async function beginLogin() {
-  if (!clientId) throw new Error('Для входу потрібен налаштований Microsoft Client ID.');
+  if (!clientId) throw new Error('Set a Microsoft client ID to enable sign-in.');
   if (login) return;
   const controller = new AbortController();
   login = controller;
@@ -97,6 +114,7 @@ async function beginLogin() {
       : { kind: 'error', text: message(error) });
   } finally {
     login = undefined;
+    updates?.tryInstall();
   }
 }
 
@@ -106,22 +124,26 @@ function folderInside(folder, parent) {
 }
 
 async function saveSettings(update) {
-  if (job) throw new Error('Дочекайтеся завершення гри або скасуйте підготовку.');
-  if (!update || typeof update !== 'object') throw new Error('Налаштування мають неправильний формат.');
-  const settings = settingValues(update, MAX_RAM);
-  if (!settings.gameDir) throw new Error('Виберіть папку Minecraft.');
-  if (app.isPackaged && folderInside(settings.gameDir, path.dirname(app.getPath('exe')))) {
-    throw new Error('Виберіть папку Minecraft поза каталогом встановлення XLDF Launcher.');
+  if (job) throw new Error('Close Minecraft or cancel the launch before changing settings.');
+  if (!update || typeof update !== 'object') throw new Error('Invalid settings.');
+  if (update.discordAppId && !validDiscordAppId(update.discordAppId)) {
+    throw new Error('Enter a valid Discord Application ID.');
   }
-  if (settings.profileMode === 'microsoft' && !account) throw new Error('Спочатку увійдіть через Microsoft.');
+  const settings = settingValues(update, MAX_RAM);
+  if (!settings.gameDir) throw new Error('Choose a Minecraft folder.');
+  if (app.isPackaged && folderInside(settings.gameDir, path.dirname(app.getPath('exe')))) {
+    throw new Error('Choose a Minecraft folder outside the XLDF Launcher installation.');
+  }
+  if (settings.profileMode === 'microsoft' && !account) throw new Error('Sign in with Microsoft first.');
   await createGameFolders(settings.gameDir);
   await persist(settings);
+  updates?.tryInstall();
   return config;
 }
 
 async function launch() {
-  if (job) return;
-  if (!config.gameDir) throw new Error('Спочатку виберіть папку Minecraft.');
+  if (job || updates?.installing) return;
+  if (!config.gameDir) throw new Error('Choose a Minecraft folder first.');
   const launchConfig = { ...config };
   const controller = new AbortController();
   const { signal } = controller;
@@ -131,11 +153,11 @@ async function launch() {
   let prepared;
   const label = launchConfig.version + ' Vanilla';
   try {
-    showStatus('preparing', 'Підготовка Minecraft', label, 1);
+    showStatus('preparing', 'Preparing Minecraft', label, 1);
     let profile = localProfile(launchConfig.nickname);
     if (launchConfig.profileMode === 'microsoft') {
-      if (!clientId || !account) throw new Error('Увійдіть через Microsoft або виберіть локальний профіль.');
-      showStatus('preparing', 'Перевірка облікового запису', accountName(), 2);
+      if (!clientId || !account) throw new Error('Sign in with Microsoft or choose the local profile.');
+      showStatus('preparing', 'Checking your account', accountName(), 2);
       profile = await renew(clientId, account, signal);
       signal.throwIfAborted();
       if (profile !== account) await storeAccount(profile);
@@ -149,7 +171,8 @@ async function launch() {
     lastGameFolder = prepared.game;
     const result = await runGame(prepared, profile.accessToken, () => {
       job.running = true;
-      showStatus('running', 'Minecraft запущено', label, 100);
+      presence.update(launchConfig.version);
+      showStatus('running', 'Minecraft is running', label, 100);
       if (launchConfig.hideOnLaunch) mainWindow?.hide();
     }, text => {
       lastLog = (lastLog + text).slice(-100_000);
@@ -157,16 +180,18 @@ async function launch() {
     });
     if (result.code !== 0) {
       const code = result.code ?? result.signal ?? '?';
-      throw new Error(`Minecraft завершився з кодом ${code}. Відкрийте «Журнал», щоб переглянути причину.`);
+      throw new Error(`Minecraft exited with code ${code}. Open Logs for details.`);
     }
-    showStatus('idle', 'Minecraft закрито');
+    showStatus('idle', 'Minecraft closed');
   } catch (error) {
     await prepared?.cleanup().catch(() => {});
-    if (signal.aborted && !job.running) showStatus('idle', 'Запуск скасовано');
-    else showStatus('error', 'Помилка запуску', message(error));
+    if (signal.aborted && !job.running) showStatus('idle', 'Launch cancelled');
+    else showStatus('error', 'Launch failed', message(error));
   } finally {
     job = undefined;
+    presence.update();
     if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) mainWindow.show();
+    updates?.tryInstall();
   }
 }
 
@@ -175,7 +200,7 @@ function registerHandlers() {
     state: snapshot,
     chooseGameDir: async () => {
       const result = await dialog.showOpenDialog(mainWindow, {
-        title: 'Виберіть папку Minecraft',
+        title: 'Choose a Minecraft folder',
         defaultPath: config.gameDir || app.getPath('documents'),
         properties: ['openDirectory', 'createDirectory']
       });
@@ -184,20 +209,20 @@ function registerHandlers() {
     chooseJava: async () => {
       const required = getVersion(config.version).javaMajor;
       const result = await dialog.showOpenDialog(mainWindow, {
-        title: `Виберіть Java ${required}`, defaultPath: config.javaPaths[required] || undefined,
+        title: `Choose Java ${required}`, defaultPath: config.javaPaths[required] || undefined,
         properties: ['openFile'], filters: process.platform === 'win32' ? [{ name: 'Java (java.exe)', extensions: ['exe'] }] : undefined
       });
       const executable = result.filePaths[0] || '';
       const expected = process.platform === 'win32' ? 'java.exe' : 'java';
       if (executable && path.basename(executable).toLowerCase() !== expected) {
-        throw new Error(`Виберіть файл ${expected} у папці bin інсталяції Java ${required}.`);
+        throw new Error(`Choose ${expected} in the bin folder of your Java ${required} installation.`);
       }
       return executable;
     },
     save: saveSettings,
     saveOptions: async update => {
-      if (!getVersion(update?.version)) throw new Error('Виберіть офіційний реліз Minecraft зі списку.');
-      if (!validNickname(update.nickname)) throw new Error('Нік має містити 3–16 латинських літер, цифр або «_».');
+      if (!getVersion(update?.version)) throw new Error('Choose an official Minecraft release from the list.');
+      if (!validNickname(update.nickname)) throw new Error('Use 3–16 letters, numbers, or underscores in your player name.');
       return saveSettings({ ...config, version: update.version, nickname: update.nickname });
     },
     play: launch,
@@ -205,21 +230,21 @@ function registerHandlers() {
       if (job && !job.running) job.controller.abort();
     },
     showFolder: async type => {
-      if (!config.gameDir) throw new Error('Спочатку виберіть папку Minecraft.');
+      if (!config.gameDir) throw new Error('Choose a Minecraft folder first.');
       if (type === 'log') {
         const root = lastGameFolder || gameFolder(config);
         const log = path.join(root, 'xldf-console.log');
-        if (!await fileExists(log)) throw new Error('Журнал з’явиться після запуску Minecraft.');
+        if (!await fileExists(log)) throw new Error('The log file appears after Minecraft starts.');
         shell.showItemInFolder(log);
         return;
       }
       const error = await shell.openPath(config.gameDir);
-      if (error) throw new Error('Windows не вдалося відкрити папку Minecraft.');
+      if (error) throw new Error('Windows could not open the Minecraft folder.');
     },
     signIn: beginLogin,
     cancelSignIn: () => login?.abort(),
     signOut: async () => {
-      if (job || login) throw new Error('Спочатку завершіть поточну операцію.');
+      if (job || login) throw new Error('Finish the current operation first.');
       await persist({ ...config, profileMode: 'local' });
       await fs.rm(accountFile, { force: true });
       account = null;
@@ -236,7 +261,7 @@ function registerHandlers() {
   for (const [name, handler] of Object.entries(actions)) {
     ipcMain.handle('xldf:' + name, (event, ...args) => {
       if (event.senderFrame?.url !== pathToFileURL(INDEX).href || event.sender !== mainWindow?.webContents) {
-        throw new Error('Команда надійшла з невідомого джерела.');
+        throw new Error('The command came from an unknown window.');
       }
       return handler(...args);
     });
@@ -280,18 +305,19 @@ async function initialize() {
     config = settingValues(await readJson(configFile, {}), MAX_RAM);
   } catch {
     config = settingValues({}, MAX_RAM);
-    errorAtStartup = 'Не вдалося прочитати збережені налаштування. Виберіть папку Minecraft ще раз.';
+    errorAtStartup = 'Could not read your saved settings. Choose your Minecraft folder again.';
   }
   const local = !app.isPackaged && await readJson(path.join(__dirname, 'build-config.local.json'), {});
   const build = await readJson(path.join(__dirname, 'build-config.json'), {});
   const candidate = [local?.clientId, process.env.XLDF_MSA_CLIENT_ID, build.clientId].find(validClientId);
   clientId = candidate || '';
+  defaultDiscordAppId = [local?.discordAppId, process.env.XLDF_DISCORD_APP_ID, build.discordAppId].find(validDiscordAppId) || '';
   if (clientId && safeStorage.isEncryptionAvailable() && await fileExists(accountFile)) {
     try {
       const stored = JSON.parse(safeStorage.decryptString(await fs.readFile(accountFile)));
       if (stored.clientId === clientId && stored.refreshToken) account = stored;
     } catch {
-      errorAtStartup = 'Сеанс Microsoft потрібно відновити. Увійдіть ще раз.';
+      errorAtStartup = 'Your Microsoft session needs attention. Sign in again.';
     }
   }
   if (!account) config.profileMode = 'local';
@@ -299,7 +325,7 @@ async function initialize() {
     try {
       await createGameFolders(config.gameDir);
     } catch {
-      errorAtStartup = 'Папка Minecraft недоступна. Виберіть іншу в налаштуваннях.';
+      errorAtStartup = 'The Minecraft folder is unavailable. Choose another one in Settings.';
     }
   } else {
     const adjacent = defaultFolder();
@@ -308,14 +334,21 @@ async function initialize() {
     } catch {
       try {
         await saveSettings({ ...config, gameDir: path.join(app.getPath('documents'), 'XLDF Minecraft') });
-        errorAtStartup = 'Не вдалося записати файли поруч із лаунчером. Створено папку в «Документах».';
+        errorAtStartup = 'Could not write next to the launcher. A game folder was created in Documents.';
       } catch {
-        errorAtStartup = 'Не вдалося створити папку Minecraft. Виберіть доступну папку.';
+        errorAtStartup = 'Could not create the Minecraft folder. Choose a writable folder.';
       }
     }
   }
+  refreshPresence();
+  if (app.isPackaged && process.platform === 'win32' && build.githubRepository) {
+    const { autoUpdater } = require('electron-updater');
+    updates = createUpdates(autoUpdater, () => !job && !login && Boolean(config.gameDir), showUpdate);
+    showUpdate({ kind: 'checking', text: 'Checking for launcher updates…' });
+  }
   registerHandlers();
   createWindow();
+  void updates?.check();
 }
 
 app.setAppUserModelId('com.xldf.launcher');
@@ -327,6 +360,7 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow?.show();
     mainWindow?.focus();
   });
+  app.on('before-quit', () => presence.stop());
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(initialize).catch(error => {
     dialog.showErrorBox('XLDF Launcher', message(error));

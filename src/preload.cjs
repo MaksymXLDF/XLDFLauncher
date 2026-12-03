@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('xldf', {
   openLogin: () => invoke('openLogin'),
   copyCode: () => invoke('copyCode'),
   onStatus: listener => subscribe('status', listener),
+  onUpdate: listener => subscribe('update', listener),
   onLog: listener => subscribe('log', listener),
   onAuth: listener => subscribe('auth', listener)
 });

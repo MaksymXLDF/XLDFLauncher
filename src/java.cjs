@@ -19,11 +19,11 @@ async function checkCustomJava(executable, required, signal) {
   const result = await exec(executable, ['-version'], { timeout: 10000, signal, windowsHide: true })
     .catch(error => {
       signal.throwIfAborted();
-      throw new Error(`Помилка запуску Java (${error.code || 'невідома причина'}). Виберіть робочий java.exe або автоматичну Java.`);
+      throw new Error(`Could not start Java (${error.code || 'unknown reason'}). Choose a working java.exe or use automatic Java.`);
     });
   const version = result.stderr + result.stdout;
   if (javaMajor(version) !== required || (process.platform === 'win32' && !/64-Bit/.test(version))) {
-    throw new Error(`Виберіть 64-бітну Java ${required} або ввімкніть автоматичне завантаження.`);
+    throw new Error(`Choose 64-bit Java ${required} or use automatic Java.`);
   }
 }
 
@@ -35,19 +35,19 @@ async function prepareJava(config, required, report, signal) {
   }
 
   if (process.platform !== 'win32') {
-    throw new Error(`Для локальної розробки поза Windows вкажіть шлях до Java ${required}.`);
+    throw new Error(`For development outside Windows, set the path to Java ${required}.`);
   }
   const archive = runtimes[required];
-  if (!archive) throw new Error(`Немає автоматичної Java ${required} для Windows x64.`);
+  if (!archive) throw new Error(`Java ${required} is unavailable for automatic download on Windows x64.`);
   const root = path.join(config.gameDir, 'java');
   const runtime = path.join(root, String(required));
   const executable = path.join(runtime, 'bin', 'java.exe');
   if (await fileExists(executable)) return executable;
 
   const zip = path.join(root, `temurin-${required}-${archive.sha256.slice(0, 10)}.zip`);
-  report(`Завантаження Java ${required}`, 7, 'Eclipse Temurin · Windows x64');
+  report(`Downloading Java ${required}`, 7, 'Eclipse Temurin · Windows x64');
   await download({ ...archive, timeoutMs: 900_000 }, zip, signal);
-  report(`Встановлення Java ${required}`, 15);
+  report(`Installing Java ${required}`, 15);
   const temporary = await fs.mkdtemp(path.join(root, 'temurin-tmp-'));
   try {
     await unzipTo(zip, temporary, signal);
@@ -60,7 +60,7 @@ async function prepareJava(config, required, report, signal) {
         break;
       }
     }
-    if (!extracted) throw new Error(`В архіві Java ${required} відсутній java.exe.`);
+    if (!extracted) throw new Error(`The Java ${required} archive is missing java.exe.`);
     signal.throwIfAborted();
     try {
       await fs.rename(extracted, runtime);

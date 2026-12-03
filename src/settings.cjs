@@ -3,6 +3,7 @@
 const path = require('node:path');
 const { DEFAULT_VERSION, getVersion } = require('./versions.cjs');
 const { javaMajors } = require('./java.cjs');
+const { validDiscordAppId } = require('./presence.cjs');
 
 const DEFAULT_NICKNAME = 'Player';
 
@@ -44,6 +45,8 @@ function settingValues(raw, maximumRam) {
     height: number(stored.height, 720, 480, 4320),
     fullscreen: stored.fullscreen === true,
     hideOnLaunch: stored.hideOnLaunch === true,
+    discordEnabled: stored.discordEnabled !== false,
+    discordAppId: validDiscordAppId(stored.discordAppId) ? stored.discordAppId : '',
     profileMode: useMicrosoft ? 'microsoft' : 'local'
   };
 }
