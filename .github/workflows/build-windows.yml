@@ -1,0 +1,46 @@
+name: Build Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      XLDF_MSA_CLIENT_ID: ${{ vars.XLDF_MSA_CLIENT_ID }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit
+      - run: npm test
+      - run: node scripts/configure-build.cjs
+      - run: npm run dist
+      - name: Verify and hash the installer
+        shell: pwsh
+        run: |
+          $setup = @(Get-ChildItem -Path dist -Filter 'XLDF-Launcher-Setup-*-x64.exe' -File)
+          if ($setup.Count -ne 1 -or $setup[0].Length -lt 1MB) {
+            throw 'The expected Windows x64 installer was not produced.'
+          }
+          $hash = (Get-FileHash -LiteralPath $setup[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath (Join-Path 'dist' 'SHA256.txt') -Encoding ascii -Value "$hash  $($setup[0].Name)"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: XLDF-Launcher-Windows-x64
+          path: |
+            dist/XLDF-Launcher-Setup-*-x64.exe
+            dist/SHA256.txt
+          if-no-files-found: error
