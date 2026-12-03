@@ -37,14 +37,14 @@
       </nav>
       <div class="sidebar-footer">
         <button class="nav-item" id="open-folder"><svg><use href="#folder"/></svg>Папка Minecraft</button>
-        <small>XLDF Launcher <span id="build-number">1.1.0</span></small>
+        <small>XLDF Launcher <span id="build-number">1.2.0</span></small>
       </div>
     </aside>
 
     <main>
       <header class="topbar">
         <span id="section-name">Гра</span>
-        <button class="identity" data-page="account"><span class="dot"></span><span id="identity-label">Демоверсія</span></button>
+        <button class="identity" data-page="account"><span class="dot"></span><span id="identity-label">Локальний профіль</span></button>
       </header>
       <div class="content">
         <section class="page" id="home">
@@ -63,7 +63,7 @@
               <input id="nickname" type="text" maxlength="16" minlength="3" pattern="[A-Za-z0-9_]{3,16}"
                 spellcheck="false" autocomplete="off" required aria-describedby="nickname-hint">
             </label>
-            <small id="nickname-hint" class="launch-hint">Нік використовується в демоверсії.</small>
+            <small id="nickname-hint" class="launch-hint">Нік для локальної гри.</small>
           </form>
           <div class="launch-card">
             <div class="launch-details">
@@ -74,7 +74,7 @@
               <p id="play-detail">Файли гри завантажаться під час першого запуску.</p>
               <progress id="game-progress" value="0" max="100" hidden></progress>
             </div>
-            <button class="primary" id="play"><svg><use href="#play-icon"/></svg><span id="play-text">Грати демо</span></button>
+            <button class="primary" id="play"><svg><use href="#play-icon"/></svg><span>Грати</span></button>
             <button class="secondary" id="cancel" hidden>Скасувати</button>
           </div>
           <div class="quick-actions">
@@ -156,9 +156,9 @@
             <p id="account-message" class="form-message" role="status"></p>
           </div>
           <div class="settings-card">
-            <h2>Демоверсія</h2>
-            <p>Спробуйте вибрану версію Minecraft у демонстраційному світі.</p>
-            <button class="secondary" id="use-demo">Вибрати демоверсію</button>
+            <h2>Локальний профіль</h2>
+            <p>Грайте у своїх світах із ніком, який обрали в лаунчері.</p>
+            <button class="secondary" id="use-local">Вибрати локальний профіль</button>
           </div>
         </section>
 

@@ -102,7 +102,7 @@ input:disabled { opacity: .55; }
 .form-footer, .account-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 9px 13px; }
 .form-message { color: #d4c4ff; font-size: 13px; overflow-wrap: anywhere; }
 .form-message.error, .status-line .error { color: #ffafb9; }
-.account-actions, #use-demo, #cancel-auth { margin-top: 12px; }
+.account-actions, #use-local, #cancel-auth { margin-top: 12px; }
 .device-code { padding: 12px; border: 1px solid #54436e; border-radius: 8px; background: #231c37; margin-top: 12px; }
 .device-code strong { font-size: 23px; letter-spacing: .1em; display: block; margin-top: 4px; }
 pre { color: #dcd5f0; padding: 16px; border: 1px solid var(--edge); border-radius: 10px; background: #131421; min-height: 280px; max-height: 52vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

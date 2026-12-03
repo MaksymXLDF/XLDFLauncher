@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const os = require('node:os');
 const { childPath, download, downloadGroup, unzipTo, writeAtomic } = require('./files.cjs');
-const { getVersion, gameFolder } = require('./versions.cjs');
+const { getVersion, createGameFolder } = require('./versions.cjs');
 const { prepareJava } = require('./java.cjs');
 
 const LOG4J = {
@@ -71,7 +71,6 @@ function expandArguments(argumentsList, features, values, platform) {
 
 function launchArguments(metadata, config, profile, locations, platform = PLATFORM) {
   const features = {
-    is_demo_user: profile.demo,
     has_custom_resolution: config.customResolution && !config.fullscreen
   };
   const values = {
@@ -80,7 +79,7 @@ function launchArguments(metadata, config, profile, locations, platform = PLATFO
     auth_player_name: profile.name,
     auth_uuid: profile.id,
     auth_access_token: profile.accessToken,
-    user_type: 'msa',
+    user_type: profile.userType || 'msa',
     launcher_name: 'XLDF',
     launcher_version: locations.launcherVersion,
     version_name: metadata.id,
@@ -98,7 +97,6 @@ function launchArguments(metadata, config, profile, locations, platform = PLATFO
   const jvm = expandArguments(metadata.arguments?.jvm || legacyJvm, features, values, platform);
   const game = expandArguments(metadata.arguments?.game || metadata.minecraftArguments.split(' '), features, values, platform);
   if (metadata.minecraftArguments) {
-    if (profile.demo) game.push('--demo');
     if (features.has_custom_resolution) game.push('--width', values.resolution_width, '--height', values.resolution_height);
   }
   if (config.fullscreen) game.push('--fullscreen');
@@ -113,10 +111,14 @@ async function prepareGame(config, profile, launcherVersion, report, signal) {
   const version = getVersion(config.version);
   if (!version) throw new Error('Виберіть офіційний реліз Minecraft зі списку.');
   const cache = path.join(config.gameDir, 'launcher-cache');
-  const game = gameFolder(config);
+  const game = await createGameFolder(config);
   const assets = path.join(cache, 'assets');
   const versionDir = path.join(config.gameDir, 'version', version.id);
-  await fs.mkdir(game, { recursive: true });
+  const groupProgress = (label, start, end) => (done, total, downloading) => {
+    const title = downloading ? 'Завантаження файлів Minecraft' : 'Перевірка збережених файлів Minecraft';
+    const percent = total ? start + (end - start) * done / total : end;
+    report(title, percent, `${label} · ${done} / ${total} файлів`);
+  };
 
   report('Перевірка версії Minecraft', 3, version.id + ' Vanilla');
   const bytes = await fs.readFile(path.join(__dirname, '..', 'version', version.id + '.json'));
@@ -129,13 +131,11 @@ async function prepareGame(config, profile, launcherVersion, report, signal) {
 
   const { artifacts, natives } = planLibraries(metadata, path.join(cache, 'libraries'), PLATFORM);
   const client = { ...metadata.downloads.client, file: path.join(versionDir, version.id + '.jar') };
-  await downloadGroup([client, ...artifacts, ...natives], (done, total) => {
-    report('Перевірка гри та бібліотек', 20 + 33 * done / total, `${done} / ${total} файлів`);
-  }, signal);
+  await downloadGroup([client, ...artifacts, ...natives], groupProgress('Гра та бібліотеки', 20, 53), signal);
 
   const assetIndex = metadata.assetIndex;
   const indexPath = childPath(assets, 'indexes/' + assetIndex.id + '.json');
-  await download(assetIndex, indexPath, signal);
+  await download(assetIndex, indexPath, signal, () => report('Завантаження файлів Minecraft', 53, 'Індекс ресурсів'));
   const index = JSON.parse(await fs.readFile(indexPath, 'utf8'));
   const objects = Object.values(index.objects).map(item => {
     if (!/^[a-f0-9]{40}$/.test(item.hash)) throw new Error('Індекс ресурсів Minecraft пошкоджено.');
@@ -147,9 +147,7 @@ async function prepareGame(config, profile, launcherVersion, report, signal) {
       file: path.join(assets, 'objects', address)
     };
   });
-  await downloadGroup(objects, (done, total) => {
-    report('Перевірка текстур, мов і звуків', 54 + 41 * done / total, `${done} / ${total} файлів`);
-  }, signal);
+  await downloadGroup(objects, groupProgress('Текстури, мови й звуки', 54, 95), signal);
 
   report('Підготовка до запуску', 97);
   const nativeFolder = await fs.mkdtemp(path.join(cache, 'natives-'));

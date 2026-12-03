@@ -1,14 +1,18 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const { jsonRequest, requestSignal } = require('./files.cjs');
 
 const OAUTH = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/';
 const SCOPE = 'XboxLive.signin offline_access';
 const LOGIN_URL = 'https://www.microsoft.com/link';
-const DEMO = {
-  id: '00000000000000000000000000000000', name: 'Player', accessToken: '0', demo: true
-};
+function localProfile(name) {
+  const uuid = createHash('md5').update('OfflinePlayer:' + name, 'utf8').digest();
+  uuid[6] = (uuid[6] & 0x0f) | 0x30;
+  uuid[8] = (uuid[8] & 0x3f) | 0x80;
+  return { id: uuid.toString('hex'), name, accessToken: '0', userType: 'legacy' };
+}
 
 function validClientId(id) {
   return typeof id === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id);
@@ -81,8 +85,7 @@ async function exchange(microsoft, signal) {
     name: response.name,
     accessToken: service.access_token,
     refreshToken: microsoft.refresh_token,
-    expiresAt: Date.now() + (Number(service.expires_in) || 3600) * 1000,
-    demo: false
+    expiresAt: Date.now() + (Number(service.expires_in) || 3600) * 1000
   };
 }
 
@@ -126,4 +129,4 @@ async function renew(clientId, account, signal) {
   return { ...profile, refreshToken: profile.refreshToken || account.refreshToken };
 }
 
-module.exports = { validClientId, signIn, renew, DEMO, LOGIN_URL };
+module.exports = { validClientId, signIn, renew, localProfile, LOGIN_URL };

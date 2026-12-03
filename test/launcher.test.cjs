@@ -10,10 +10,10 @@ const { once } = require('node:events');
 const test = require('node:test');
 const { ramLimit, settingValues } = require('../src/settings.cjs');
 const { planLibraries, launchArguments } = require('../src/minecraft.cjs');
-const { DEFAULT_VERSION, versions, getVersion, gameFolder } = require('../src/versions.cjs');
+const { DEFAULT_VERSION, versions, getVersion, gameFolder, createGameFolder } = require('../src/versions.cjs');
 const { javaMajor, javaMajors } = require('../src/java.cjs');
-const { childPath, download, writeAtomic } = require('../src/files.cjs');
-const { DEMO } = require('../src/account.cjs');
+const { childPath, download, downloadGroup, writeAtomic } = require('../src/files.cjs');
+const { localProfile } = require('../src/account.cjs');
 
 test('RAM stays within the supported system range and maps to the actual JVM limit', () => {
   const limit = ramLimit(8 * 1024 ** 3);
@@ -47,18 +47,18 @@ const locations = {
   natives: 'test-natives',
   logConfig: 'test-log-config',
   classpath: 'library.jar;client.jar',
-  launcherVersion: '1.1.0'
+  launcherVersion: '1.2.0'
 };
 
-test('1.16.5 retains the demo, resolution and spaced directory arguments', () => {
+test('1.16.5 launches with a full local profile, custom resolution and a spaced directory', () => {
   const settings = settingValues({ ramMb: 4096, customResolution: true }, 6656);
-  const args = launchArguments(metadata, settings, DEMO, locations, 'windows');
+  const args = launchArguments(metadata, settings, localProfile('XLDF_Test'), locations, 'windows');
   assert.ok(args.includes('-Xmx4096M'));
-  assert.ok(args.includes('--demo'));
+  assert.ok(!args.includes('--demo'));
   assert.equal(args[args.indexOf('--version') + 1], '1.16.5');
   assert.equal(args[args.indexOf('--gameDir') + 1], locations.game);
   assert.equal(args[args.indexOf('--width') + 1], '1280');
-  const full = launchArguments(metadata, { ...settings, fullscreen: true }, { ...DEMO, demo: false }, locations, 'windows');
+  const full = launchArguments(metadata, { ...settings, fullscreen: true }, localProfile('XLDF_Test'), locations, 'windows');
   assert.ok(full.includes('--fullscreen'));
   assert.ok(!full.includes('--width'));
   assert.ok(!full.includes('--demo'));
@@ -77,14 +77,14 @@ test('all 54 official profiles have intact metadata and can build Windows launch
     assert.equal(createHash('sha1').update(contents).digest('hex'), version.sha1);
     assert.equal(profile.javaVersion.majorVersion, version.javaMajor);
     assert.ok(javaMajors.includes(String(version.javaMajor)));
-    const demoConfig = settingValues({ version: version.id, nickname: 'XLDF_Test', customResolution: true }, 6656);
-    const demoArgs = launchArguments(profile, demoConfig, { ...DEMO, name: demoConfig.nickname }, locations, 'windows');
-    assert.equal(demoArgs[demoArgs.indexOf('--version') + 1], version.id);
-    assert.equal(demoArgs[demoArgs.indexOf('--username') + 1], 'XLDF_Test');
-    assert.ok(demoArgs.includes('--demo'));
-    assert.ok(demoArgs.includes('--width'));
-    assert.ok(demoArgs.includes('-cp'));
-    const owned = launchArguments(profile, demoConfig, { name: 'OfficialName', id: DEMO.id, accessToken: 'test', xuid: '42', demo: false }, locations, 'windows');
+    const localConfig = settingValues({ version: version.id, nickname: 'XLDF_Test', customResolution: true }, 6656);
+    const localArgs = launchArguments(profile, localConfig, localProfile(localConfig.nickname), locations, 'windows');
+    assert.equal(localArgs[localArgs.indexOf('--version') + 1], version.id);
+    assert.equal(localArgs[localArgs.indexOf('--username') + 1], 'XLDF_Test');
+    assert.ok(!localArgs.includes('--demo'));
+    assert.ok(localArgs.includes('--width'));
+    assert.ok(localArgs.includes('-cp'));
+    const owned = launchArguments(profile, localConfig, { name: 'OfficialName', id: '0123456789abcdef0123456789abcdef', accessToken: 'test', xuid: '42' }, locations, 'windows');
     assert.equal(owned[owned.indexOf('--username') + 1], 'OfficialName');
     assert.ok(!owned.includes('--demo'));
     if (owned.includes('--xuid')) assert.equal(owned[owned.indexOf('--xuid') + 1], '42');
@@ -94,19 +94,42 @@ test('all 54 official profiles have intact metadata and can build Windows launch
   }
 });
 
-test('existing Java 8 settings and worlds retain their original version paths', () => {
+test('existing settings retain Java 8 and the selected version and Microsoft profile', () => {
   const folder = path.join(os.tmpdir(), 'xldf-user');
   const oldJava = path.join(folder, 'jre', 'bin', 'java.exe');
   const old = settingValues({ gameDir: folder, javaPath: oldJava }, 8192);
   assert.equal(old.version, '1.16.5');
   assert.equal(old.javaPaths[8], oldJava);
-  assert.equal(gameFolder(old), path.join(folder, 'demo'));
+  assert.equal(old.profileMode, 'local');
+  assert.equal(gameFolder(old), path.join(folder, 'local'));
+  const microsoft = settingValues({ gameDir: folder, demo: false }, 8192);
+  assert.equal(microsoft.profileMode, 'microsoft');
+  assert.equal(gameFolder(microsoft), path.join(folder, 'game'));
   const newest = settingValues({ ...old, version: '26.3', nickname: 'Max_123' }, 8192);
   assert.equal(newest.nickname, 'Max_123');
   assert.equal(newest.javaPaths[25], undefined);
-  assert.equal(gameFolder(newest), path.join(folder, 'instances', '26.3', 'demo'));
+  assert.equal(gameFolder(newest), path.join(folder, 'instances', '26.3', 'local'));
   assert.equal(javaMajor('openjdk version "1.8.0_514"'), 8);
   assert.equal(javaMajor('openjdk version "25.0.5"'), 25);
+});
+
+test('local UUIDs are stable and specific to the saved nickname', () => {
+  assert.equal(localProfile('Notch').id, 'b50ad385829d3141a2167e7d7539ba7f');
+  assert.equal(localProfile('Player').id, localProfile('Player').id);
+  assert.notEqual(localProfile('Max_123').id, localProfile('Player').id);
+});
+
+test('upgrading keeps an existing local world accessible under the same version', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'xldf-upgrade-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const config = settingValues({ gameDir: directory, version: '26.3' }, 8192);
+  const previous = path.join(directory, 'instances', '26.3', 'demo');
+  await fs.mkdir(path.join(previous, 'saves', 'World'), { recursive: true });
+  await fs.writeFile(path.join(previous, 'saves', 'World', 'level.dat'), 'test world');
+  const next = await createGameFolder(config);
+  assert.equal(next, path.join(directory, 'instances', '26.3', 'local'));
+  assert.equal(await fs.readFile(path.join(next, 'saves', 'World', 'level.dat'), 'utf8'), 'test world');
+  assert.equal(await createGameFolder(config), next);
 });
 
 test('Windows natives are selected and the old Log4j jars are replaced', () => {
@@ -151,8 +174,12 @@ test('a failed download preserves an existing cache entry and the next attempt r
   assert.equal(await fs.readFile(file, 'utf8'), 'old data');
   assert.deepEqual(await fs.readdir(dir), ['asset']);
   serveValid = true;
-  await download(item, file, signal);
-  await download(item, file, signal);
+  const stages = [];
+  await downloadGroup([{ ...item, file }], (...stage) => stages.push(stage), signal);
+  assert.deepEqual(stages, [[0, 1, false], [0, 1, true], [1, 1, true]]);
+  const cached = [];
+  await downloadGroup([{ ...item, file }], (...stage) => cached.push(stage), signal);
+  assert.deepEqual(cached, [[0, 1, false], [1, 1, false]]);
   assert.deepEqual(await fs.readFile(file), payload);
   assert.equal(requestCount, 4);
 });

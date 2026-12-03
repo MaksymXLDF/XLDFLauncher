@@ -31,6 +31,8 @@ function settingValues(raw, maximumRam) {
     const executable = absolutePath(stored.javaPaths?.[major] ?? (major === '8' ? stored.javaPath : ''));
     if (executable) javaPaths[major] = executable;
   }
+  const useMicrosoft = stored.profileMode === 'microsoft'
+    || (stored.profileMode === undefined && stored.demo === false);
   return {
     gameDir: absolutePath(stored.gameDir),
     javaPaths,
@@ -42,7 +44,7 @@ function settingValues(raw, maximumRam) {
     height: number(stored.height, 720, 480, 4320),
     fullscreen: stored.fullscreen === true,
     hideOnLaunch: stored.hideOnLaunch === true,
-    demo: stored.demo !== false
+    profileMode: useMicrosoft ? 'microsoft' : 'local'
   };
 }
 

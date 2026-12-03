@@ -11,20 +11,21 @@ let view = 'home';
 let optionWrites = Promise.resolve();
 
 const currentVersion = () => data.versions.find(version => version.id === data.config.version);
+const usesLocalProfile = () => data.config.profileMode === 'local';
 
 function renderLaunchOptions() {
   el('version-select').value = data.config.version;
-  el('nickname').value = data.config.demo ? data.config.nickname : data.accountName;
-  el('nickname').readOnly = !data.config.demo;
-  el('nickname-hint').textContent = data.config.demo
-    ? 'Нік використовується в демоверсії.'
+  el('nickname').value = usesLocalProfile() ? data.config.nickname : data.accountName;
+  el('nickname').readOnly = !usesLocalProfile();
+  el('nickname-hint').textContent = usesLocalProfile()
+    ? 'Нік для локальної гри.'
     : 'Нік підтягується з профілю Minecraft.';
 }
 
 function saveLaunchOptions() {
   const update = {
     version: el('version-select').value,
-    nickname: data.config.demo ? el('nickname').value.trim() : data.config.nickname
+    nickname: usesLocalProfile() ? el('nickname').value.trim() : data.config.nickname
   };
   const task = optionWrites.then(async () => {
     if (update.version === data.config.version && update.nickname === data.config.nickname) return;
@@ -110,8 +111,7 @@ function renderHome() {
   el('home-folder').title = dir;
   el('home-ram').textContent = ramDisplay(data.config.ramMb);
   el('hero-version').textContent = data.config.version;
-  el('identity-label').textContent = data.config.demo ? 'Демоверсія' : data.accountName;
-  el('play-text').textContent = data.config.demo ? 'Грати демо' : 'Грати';
+  el('identity-label').textContent = usesLocalProfile() ? data.config.nickname : data.accountName;
   el('build-number').textContent = data.launcherVersion;
 }
 
@@ -123,7 +123,7 @@ function renderStatus(status) {
   const percent = Math.round(status.percent);
   el('play-status').textContent = status.title;
   el('play-status').classList.toggle('error', status.kind === 'error');
-  el('play-detail').textContent = status.detail || (status.kind === 'idle' ? 'Файли гри перевіряються перед запуском.' : '');
+  el('play-detail').textContent = status.detail || (status.kind === 'idle' ? 'Потрібні файли завантажаться автоматично.' : '');
   el('progress-label').textContent = percent + '%';
   el('progress-label').hidden = !preparing;
   el('game-progress').hidden = !preparing;
@@ -156,8 +156,8 @@ function renderAuth(auth) {
   el('sign-out').hidden = !signed;
   el('sign-out').disabled = active || pending;
   el('use-account').hidden = !signed;
-  el('use-account').disabled = active || !data.config.demo;
-  el('use-demo').disabled = active || data.config.demo;
+  el('use-account').disabled = active || !usesLocalProfile();
+  el('use-local').disabled = active || usesLocalProfile();
   el('cancel-auth').hidden = !pending;
   el('device-code').hidden = auth.kind !== 'code';
   el('code-value').textContent = auth.code || '';
@@ -184,9 +184,9 @@ async function browseFolder(input) {
   if (folder) el(input).value = folder;
 }
 
-async function useProfile(demo) {
+async function useProfile(profileMode) {
   await optionWrites;
-  data.config = await api.save({ ...data.config, demo });
+  data.config = await api.save({ ...data.config, profileMode });
   renderLaunchOptions();
   renderHome();
   renderAuth(data.authStatus);
@@ -278,8 +278,8 @@ el('copy-code').addEventListener('click', act(async () => {
   await api.copyCode();
   formMessage('account-message', 'Код скопійовано');
 }, 'account-message'));
-el('use-demo').addEventListener('click', act(() => useProfile(true), 'account-message'));
-el('use-account').addEventListener('click', act(() => useProfile(false), 'account-message'));
+el('use-local').addEventListener('click', act(() => useProfile('local'), 'account-message'));
+el('use-account').addEventListener('click', act(() => useProfile('microsoft'), 'account-message'));
 el('sign-out').addEventListener('click', act(async () => {
   await optionWrites;
   data = await api.signOut();

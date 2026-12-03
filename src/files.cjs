@@ -74,11 +74,13 @@ async function jsonRequest(url, options = {}) {
   return response.json();
 }
 
-async function download(item, file, signal) {
+async function download(item, file, signal, onDownload) {
   signal.throwIfAborted();
   if (await matches(file, item, signal)) return;
   await fs.mkdir(path.dirname(file), { recursive: true });
+  signal.throwIfAborted();
   const temporary = file + '.' + randomUUID() + '.part';
+  onDownload?.();
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       const downloadSignal = requestSignal(signal, item.timeoutMs ?? 180_000);
@@ -108,16 +110,23 @@ async function downloadGroup(items, onProgress, signal) {
   const reportEvery = Math.max(1, Math.floor(jobs.length / 120));
   let index = 0;
   let finished = 0;
-  onProgress(0, jobs.length);
+  let hadDownloads = false;
+  const report = () => onProgress(finished, jobs.length, hadDownloads);
+  const startDownload = () => {
+    if (hadDownloads) return;
+    hadDownloads = true;
+    report();
+  };
+  report();
 
   const worker = async () => {
     try {
       while (index < jobs.length) {
         groupSignal.throwIfAborted();
         const job = jobs[index++];
-        await download(job, job.file, groupSignal);
+        await download(job, job.file, groupSignal, startDownload);
         finished++;
-        if (finished % reportEvery === 0 || finished === jobs.length) onProgress(finished, jobs.length);
+        if (finished % reportEvery === 0 || finished === jobs.length) report();
       }
     } catch (error) {
       local.abort(error);

@@ -9,7 +9,7 @@ const { readJson, writeAtomic, fileExists } = require('./files.cjs');
 const { ramLimit, settingValues, validNickname } = require('./settings.cjs');
 const { prepareGame, runGame } = require('./minecraft.cjs');
 const { versions, getVersion, gameFolder } = require('./versions.cjs');
-const { validClientId, signIn, renew, DEMO, LOGIN_URL } = require('./account.cjs');
+const { validClientId, signIn, renew, localProfile, LOGIN_URL } = require('./account.cjs');
 
 const INDEX = path.join(__dirname, 'ui', 'index.html');
 const MAX_RAM = ramLimit(os.totalmem());
@@ -113,7 +113,7 @@ async function saveSettings(update) {
   if (app.isPackaged && folderInside(settings.gameDir, path.dirname(app.getPath('exe')))) {
     throw new Error('Виберіть папку Minecraft поза каталогом встановлення XLDF Launcher.');
   }
-  if (!settings.demo && !account) throw new Error('Спочатку увійдіть через Microsoft.');
+  if (settings.profileMode === 'microsoft' && !account) throw new Error('Спочатку увійдіть через Microsoft.');
   await createGameFolders(settings.gameDir);
   await persist(settings);
   return config;
@@ -132,9 +132,9 @@ async function launch() {
   const label = launchConfig.version + ' Vanilla';
   try {
     showStatus('preparing', 'Підготовка Minecraft', label, 1);
-    let profile = { ...DEMO, name: launchConfig.nickname };
-    if (!launchConfig.demo) {
-      if (!clientId || !account) throw new Error('Увійдіть у Microsoft або виберіть демоверсію.');
+    let profile = localProfile(launchConfig.nickname);
+    if (launchConfig.profileMode === 'microsoft') {
+      if (!clientId || !account) throw new Error('Увійдіть через Microsoft або виберіть локальний профіль.');
       showStatus('preparing', 'Перевірка облікового запису', accountName(), 2);
       profile = await renew(clientId, account, signal);
       signal.throwIfAborted();
@@ -220,7 +220,7 @@ function registerHandlers() {
     cancelSignIn: () => login?.abort(),
     signOut: async () => {
       if (job || login) throw new Error('Спочатку завершіть поточну операцію.');
-      await persist({ ...config, demo: true });
+      await persist({ ...config, profileMode: 'local' });
       await fs.rm(accountFile, { force: true });
       account = null;
       showAuth({ kind: 'idle', accountName: '' });
@@ -294,7 +294,7 @@ async function initialize() {
       errorAtStartup = 'Сеанс Microsoft потрібно відновити. Увійдіть ще раз.';
     }
   }
-  if (!account) config.demo = true;
+  if (!account) config.profileMode = 'local';
   if (config.gameDir) {
     try {
       await createGameFolders(config.gameDir);
