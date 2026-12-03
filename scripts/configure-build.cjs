@@ -4,10 +4,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { validClientId } = require('../src/account.cjs');
 const { validDiscordAppId } = require('../src/presence.cjs');
+const { updateKey } = require('../src/update-trust.cjs');
 
 function configureBuild(env = process.env) {
   const clientId = (env.XLDF_MSA_CLIENT_ID || '').trim();
   const discordAppId = (env.XLDF_DISCORD_APP_ID || '').trim();
+  const updatePublicKey = (env.XLDF_UPDATE_PUBLIC_KEY || '').trim();
+  if (updatePublicKey) updateKey(updatePublicKey);
   const githubRepository = (env.XLDF_GITHUB_REPOSITORY || env.GITHUB_REPOSITORY || '').trim();
 
   if (clientId && !validClientId(clientId)) throw new Error('XLDF_MSA_CLIENT_ID must be a Microsoft application ID.');
@@ -20,7 +23,7 @@ function configureBuild(env = process.env) {
     if (env.GITHUB_REF_NAME !== expected) throw new Error(`The release tag must match the package version: ${expected}.`);
   }
 
-  const config = { clientId, discordAppId, githubRepository };
+  const config = { clientId, discordAppId, githubRepository, updatePublicKey };
   fs.writeFileSync(path.join(__dirname, '..', 'src', 'build-config.json'), JSON.stringify(config));
   return config;
 }

@@ -4,7 +4,8 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
-const { fileExists, download, unzipTo } = require('./files.cjs');
+const { fileExists, readJson, writeAtomic, download, unzipTo } = require('./files.cjs');
+const { runtimeDigest, verifiedRuntime } = require('./runtime-integrity.cjs');
 const runtimes = require('../java/windows-x64.json');
 
 const exec = promisify(execFile);
@@ -16,6 +17,8 @@ function javaMajor(output) {
 }
 
 async function checkCustomJava(executable, required, signal) {
+  const expected = process.platform === 'win32' ? 'java.exe' : 'java';
+  if (path.basename(executable).toLowerCase() !== expected) throw new Error(`Choose ${expected} from your Java installation.`);
   const result = await exec(executable, ['-version'], { timeout: 10000, signal, windowsHide: true })
     .catch(error => {
       signal.throwIfAborted();
@@ -27,7 +30,7 @@ async function checkCustomJava(executable, required, signal) {
   }
 }
 
-async function prepareJava(config, required, report, signal) {
+async function prepareJava(config, required, report, signal, root) {
   const custom = config.javaPaths?.[required];
   if (custom) {
     await checkCustomJava(custom, required, signal);
@@ -39,10 +42,19 @@ async function prepareJava(config, required, report, signal) {
   }
   const archive = runtimes[required];
   if (!archive) throw new Error(`Java ${required} is unavailable for automatic download on Windows x64.`);
-  const root = path.join(config.gameDir, 'java');
+  await fs.mkdir(root, { recursive: true });
+  if (!(await fs.lstat(root)).isDirectory()) throw new Error('The managed Java folder is invalid.');
   const runtime = path.join(root, String(required));
   const executable = path.join(runtime, 'bin', 'java.exe');
-  if (await fileExists(executable)) return executable;
+  const recordPath = path.join(root, `${required}-integrity.json`);
+  const record = await readJson(recordPath, null).catch(error => {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  });
+  if (await fileExists(executable)) {
+    report(`Checking Java ${required}`, 7);
+    if (await verifiedRuntime(runtime, record, archive.sha256, signal)) return executable;
+  }
 
   const zip = path.join(root, `temurin-${required}-${archive.sha256.slice(0, 10)}.zip`);
   report(`Downloading Java ${required}`, 7, 'Eclipse Temurin · Windows x64');
@@ -61,12 +73,11 @@ async function prepareJava(config, required, report, signal) {
       }
     }
     if (!extracted) throw new Error(`The Java ${required} archive is missing java.exe.`);
+    const treeSha256 = await runtimeDigest(extracted, signal);
     signal.throwIfAborted();
-    try {
-      await fs.rename(extracted, runtime);
-    } catch (error) {
-      if (!await fileExists(executable)) throw error;
-    }
+    await fs.rm(runtime, { recursive: true, force: true });
+    await fs.rename(extracted, runtime);
+    await writeAtomic(recordPath, JSON.stringify({ archiveSha256: archive.sha256, treeSha256 }));
   } finally {
     await fs.rm(temporary, { recursive: true, force: true });
   }

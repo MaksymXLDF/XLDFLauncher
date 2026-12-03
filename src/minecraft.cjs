@@ -8,6 +8,7 @@ const os = require('node:os');
 const { childPath, download, downloadGroup, unzipTo, writeAtomic } = require('./files.cjs');
 const { getVersion, createGameFolder } = require('./versions.cjs');
 const { prepareJava } = require('./java.cjs');
+const { redactStream } = require('./safe-log.cjs');
 
 const LOG4J = {
   api: 'f1810a4704ccce019d02bba029dc02a4f2ac0c997f647b465e7d409c1927f822',
@@ -70,6 +71,8 @@ function expandArguments(argumentsList, features, values, platform) {
 }
 
 function launchArguments(metadata, config, profile, locations, platform = PLATFORM) {
+  const signedIn = profile.accessToken !== '0';
+  if (signedIn && !locations.bootstrapPath) throw new Error('The Microsoft launch bootstrap is missing.');
   const features = {
     has_custom_resolution: config.customResolution && !config.fullscreen
   };
@@ -78,7 +81,7 @@ function launchArguments(metadata, config, profile, locations, platform = PLATFO
     auth_xuid: profile.xuid || '',
     auth_player_name: profile.name,
     auth_uuid: profile.id,
-    auth_access_token: profile.accessToken,
+    auth_access_token: signedIn ? 'XLDF_TOKEN_FROM_STDIN' : '0',
     user_type: profile.userType || 'msa',
     launcher_name: 'XLDF',
     launcher_version: locations.launcherVersion,
@@ -88,7 +91,7 @@ function launchArguments(metadata, config, profile, locations, platform = PLATFO
     assets_root: locations.assets,
     assets_index_name: metadata.assetIndex.id,
     natives_directory: locations.natives,
-    classpath: locations.classpath,
+    classpath: signedIn ? locations.bootstrapPath + path.delimiter + locations.classpath : locations.classpath,
     resolution_width: String(config.width),
     resolution_height: String(config.height)
   };
@@ -100,20 +103,25 @@ function launchArguments(metadata, config, profile, locations, platform = PLATFO
     if (features.has_custom_resolution) game.push('--width', values.resolution_width, '--height', values.resolution_height);
   }
   if (config.fullscreen) game.push('--fullscreen');
+  const main = signedIn ? ['com.xldf.launcher.TokenBootstrap', metadata.mainClass] : [metadata.mainClass];
   return [
     '-Xms512M', `-Xmx${config.ramMb}M`,
     `-Dlog4j.configurationFile=${locations.logConfig}`,
-    ...jvm, metadata.mainClass, ...game
+    ...jvm, ...main, ...game
   ];
 }
 
-async function prepareGame(config, profile, launcherVersion, report, signal) {
+function privateLogPath(runtimeRoot, config) {
+  return path.join(runtimeRoot, 'logs', config.version, config.profileMode === 'microsoft' ? 'microsoft' : 'local', 'xldf-console.log');
+}
+
+async function prepareGame(config, profile, launcherVersion, report, signal, runtimeRoot) {
   const version = getVersion(config.version);
   if (!version) throw new Error('Choose an official Minecraft release from the list.');
-  const cache = path.join(config.gameDir, 'launcher-cache');
+  const cache = path.join(runtimeRoot, 'cache');
   const game = await createGameFolder(config);
   const assets = path.join(cache, 'assets');
-  const versionDir = path.join(config.gameDir, 'version', version.id);
+  const versionDir = path.join(cache, 'versions', version.id);
   const groupProgress = (label, start, end) => (done, total, downloading) => {
     const title = downloading ? 'Downloading Minecraft Files' : 'Checking Cached Minecraft Files';
     const percent = total ? start + (end - start) * done / total : end;
@@ -126,8 +134,8 @@ async function prepareGame(config, profile, launcherVersion, report, signal) {
     throw new Error(`The Minecraft ${version.id} profile is corrupt. Reinstall XLDF Launcher.`);
   }
   const metadata = JSON.parse(bytes);
-  await writeAtomic(path.join(versionDir, version.id + '.json'), bytes);
-  const java = await prepareJava(config, version.javaMajor, report, signal);
+  await writeAtomic(path.join(config.gameDir, 'version', version.id, version.id + '.json'), bytes);
+  const java = await prepareJava(config, version.javaMajor, report, signal, path.join(runtimeRoot, 'java'));
 
   const { artifacts, natives } = planLibraries(metadata, path.join(cache, 'libraries'), PLATFORM);
   const client = { ...metadata.downloads.client, file: path.join(versionDir, version.id + '.jar') };
@@ -156,8 +164,14 @@ async function prepareGame(config, profile, launcherVersion, report, signal) {
     for (const archive of natives) await unzipTo(archive.file, nativeFolder, signal, archive.excludes);
     const logConfig = path.join(cache, 'xldf-log4j2.xml');
     await writeAtomic(logConfig, await fs.readFile(path.join(__dirname, 'log4j2.xml')));
+    const bootstrapPath = path.join(nativeFolder, 'bootstrap');
+    if (profile.accessToken !== '0') {
+      const file = path.join('com', 'xldf', 'launcher', 'TokenBootstrap.class');
+      const bootstrap = await fs.readFile(path.join(__dirname, 'game-bootstrap', file));
+      await writeAtomic(path.join(bootstrapPath, file), bootstrap);
+    }
     const args = launchArguments(metadata, config, profile, {
-      game, assets, logConfig, launcherVersion,
+      game, assets, logConfig, launcherVersion, bootstrapPath,
       natives: nativeFolder,
       classpath: [...artifacts.map(artifact => artifact.file), client.file].join(path.delimiter)
     });
@@ -165,7 +179,7 @@ async function prepareGame(config, profile, launcherVersion, report, signal) {
     if (process.platform === 'win32' && args.join(' ').length + java.length > 30000) {
       throw new Error('The Minecraft folder path is too long. Choose a shorter path in Settings.');
     }
-    return { java, args, game, cleanup };
+    return { java, args, game, cleanup, logFile: privateLogPath(runtimeRoot, config) };
   } catch (error) {
     await cleanup();
     throw error;
@@ -173,19 +187,27 @@ async function prepareGame(config, profile, launcherVersion, report, signal) {
 }
 
 async function runGame(prepared, accessToken, onStarted, onLog) {
-  const logFile = path.join(prepared.game, 'xldf-console.log');
-  const log = await fs.open(logFile, 'w', 0o600);
+  const token = accessToken === '0' ? '' : accessToken;
+  if (token && !/^[!-~]{1,32768}$/.test(token)) throw new Error('The Minecraft login token is invalid.');
+  await fs.mkdir(path.dirname(prepared.logFile), { recursive: true });
+  const log = await fs.open(prepared.logFile, 'w', 0o600);
   const stream = log.createWriteStream();
   stream.on('error', error => onLog(`[XLDF] Could not write the log: ${error.message}\n`));
   try {
-    const child = spawn(prepared.java, prepared.args, { cwd: prepared.game, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(prepared.java, prepared.args, { cwd: prepared.game, windowsHide: true, stdio: [token ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+    const write = text => {
+      if (!stream.destroyed) stream.write(text);
+      onLog(text);
+    };
     for (const pipe of [child.stdout, child.stderr]) {
+      const redactor = redactStream(token, write);
       pipe.setEncoding('utf8');
-      pipe.on('data', chunk => {
-        const safe = accessToken.length > 8 ? chunk.replaceAll(accessToken, '[redacted]') : chunk;
-        if (!stream.destroyed) stream.write(safe);
-        onLog(safe);
-      });
+      pipe.on('data', redactor.push);
+      pipe.on('end', redactor.finish);
+    }
+    if (token) {
+      child.stdin.on('error', () => {});
+      child.stdin.end(token + '\n');
     }
     return await new Promise((resolve, reject) => {
       child.once('spawn', onStarted);
@@ -198,4 +220,4 @@ async function runGame(prepared, accessToken, onStarted, onLog) {
   }
 }
 
-module.exports = { allowed, planLibraries, launchArguments, prepareGame, runGame };
+module.exports = { allowed, planLibraries, launchArguments, privateLogPath, prepareGame, runGame };

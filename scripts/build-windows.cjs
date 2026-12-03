@@ -2,8 +2,10 @@
 
 const { Arch, Platform, build } = require('electron-builder');
 const { configureBuild } = require('./configure-build.cjs');
+const { buildBootstrap } = require('./build-bootstrap.cjs');
 
 async function buildWindows() {
+  buildBootstrap();
   const { githubRepository } = configureBuild();
   const publish = githubRepository ? [{
     provider: 'github',

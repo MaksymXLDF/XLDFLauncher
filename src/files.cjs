@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const { createReadStream, createWriteStream } = require('node:fs');
 const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
-const { Readable } = require('node:stream');
+const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { setTimeout: delay } = require('node:timers/promises');
 const yauzl = require('yauzl');
@@ -89,7 +89,16 @@ async function download(item, file, signal, onDownload) {
         await response.body?.cancel();
         throw new Error(`HTTP ${response.status}`);
       }
-      await pipeline(Readable.fromWeb(response.body), createWriteStream(temporary, { flags: 'wx' }), { signal: downloadSignal });
+      const expectedBytes = item.size ?? 512 * 1024 * 1024;
+      let received = 0;
+      const limit = new Transform({
+        transform(chunk, _encoding, callback) {
+          received += chunk.length;
+          if (received > expectedBytes) callback(new Error('download exceeds the expected size'));
+          else callback(null, chunk);
+        }
+      });
+      await pipeline(Readable.fromWeb(response.body), limit, createWriteStream(temporary, { flags: 'wx' }), { signal: downloadSignal });
       if (!await matches(temporary, item, signal)) throw new Error('checksum mismatch');
       await fs.rename(temporary, file);
       return;

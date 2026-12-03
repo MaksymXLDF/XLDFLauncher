@@ -47,6 +47,7 @@ const locations = {
   natives: 'test-natives',
   logConfig: 'test-log-config',
   classpath: 'library.jar;client.jar',
+  bootstrapPath: 'test-bootstrap',
   launcherVersion: '1.2.0'
 };
 
@@ -86,6 +87,9 @@ test('all 54 official profiles have intact metadata and can build Windows launch
     assert.ok(localArgs.includes('-cp'));
     const owned = launchArguments(profile, localConfig, { name: 'OfficialName', id: '0123456789abcdef0123456789abcdef', accessToken: 'test', xuid: '42' }, locations, 'windows');
     assert.equal(owned[owned.indexOf('--username') + 1], 'OfficialName');
+    assert.equal(owned[owned.indexOf('--accessToken') + 1], 'XLDF_TOKEN_FROM_STDIN');
+    assert.ok(!owned.includes('test'));
+    assert.ok(owned.includes('com.xldf.launcher.TokenBootstrap'));
     assert.ok(!owned.includes('--demo'));
     if (owned.includes('--xuid')) assert.equal(owned[owned.indexOf('--xuid') + 1], '42');
     const plan = planLibraries(profile, path.join(os.tmpdir(), 'xldf-libraries'), 'windows');

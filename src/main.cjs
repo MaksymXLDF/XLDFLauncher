@@ -7,11 +7,12 @@ const fs = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
 const { readJson, writeAtomic, fileExists } = require('./files.cjs');
 const { ramLimit, settingValues, validNickname } = require('./settings.cjs');
-const { prepareGame, runGame } = require('./minecraft.cjs');
-const { versions, getVersion, gameFolder } = require('./versions.cjs');
+const { prepareGame, privateLogPath, runGame } = require('./minecraft.cjs');
+const { versions, getVersion } = require('./versions.cjs');
 const { validClientId, signIn, renew, localProfile, LOGIN_URL } = require('./account.cjs');
 const { createPresence, validDiscordAppId } = require('./presence.cjs');
 const { createUpdates } = require('./updates.cjs');
+const { configureSignedUpdates } = require('./signed-updater.cjs');
 
 const INDEX = path.join(__dirname, 'ui', 'index.html');
 const MAX_RAM = ramLimit(os.totalmem());
@@ -27,7 +28,9 @@ let job;
 let status = { kind: 'idle', title: 'Ready to Play', detail: '', percent: 0 };
 let authStatus = { kind: 'idle' };
 let lastLog = '';
-let lastGameFolder = '';
+let lastLogFile = '';
+let runtimeRoot;
+const selectedJava = new Set();
 let errorAtStartup = '';
 let defaultDiscordAppId = '';
 let updates;
@@ -130,6 +133,11 @@ async function saveSettings(update) {
     throw new Error('Enter a valid Discord Application ID.');
   }
   const settings = settingValues(update, MAX_RAM);
+  for (const [major, binary] of Object.entries(settings.javaPaths)) {
+    if (binary !== config.javaPaths[major] && !selectedJava.has(binary)) {
+      throw new Error('Choose the Java executable using the file picker.');
+    }
+  }
   if (!settings.gameDir) throw new Error('Choose a Minecraft folder.');
   if (app.isPackaged && folderInside(settings.gameDir, path.dirname(app.getPath('exe')))) {
     throw new Error('Choose a Minecraft folder outside the XLDF Launcher installation.');
@@ -166,9 +174,9 @@ async function launch() {
     prepared = await prepareGame(launchConfig, profile, app.getVersion(), (...progress) => {
       const [title, percent, detail] = progress;
       showStatus('preparing', title, detail, percent);
-    }, signal);
+    }, signal, runtimeRoot);
     signal.throwIfAborted();
-    lastGameFolder = prepared.game;
+    lastLogFile = prepared.logFile;
     const result = await runGame(prepared, profile.accessToken, () => {
       job.running = true;
       presence.update(launchConfig.version);
@@ -217,6 +225,7 @@ function registerHandlers() {
       if (executable && path.basename(executable).toLowerCase() !== expected) {
         throw new Error(`Choose ${expected} in the bin folder of your Java ${required} installation.`);
       }
+      if (executable) selectedJava.add(executable);
       return executable;
     },
     save: saveSettings,
@@ -232,8 +241,7 @@ function registerHandlers() {
     showFolder: async type => {
       if (!config.gameDir) throw new Error('Choose a Minecraft folder first.');
       if (type === 'log') {
-        const root = lastGameFolder || gameFolder(config);
-        const log = path.join(root, 'xldf-console.log');
+        const log = lastLogFile || privateLogPath(runtimeRoot, config);
         if (!await fileExists(log)) throw new Error('The log file appears after Minecraft starts.');
         shell.showItemInFolder(log);
         return;
@@ -260,7 +268,9 @@ function registerHandlers() {
   };
   for (const [name, handler] of Object.entries(actions)) {
     ipcMain.handle('xldf:' + name, (event, ...args) => {
-      if (event.senderFrame?.url !== pathToFileURL(INDEX).href || event.sender !== mainWindow?.webContents) {
+      if (event.sender !== mainWindow?.webContents
+        || event.senderFrame !== event.sender.mainFrame
+        || event.senderFrame?.url !== pathToFileURL(INDEX).href) {
         throw new Error('The command came from an unknown window.');
       }
       return handler(...args);
@@ -301,6 +311,9 @@ async function initialize() {
   globalThis.fetch = net.fetch.bind(net);
   configFile = path.join(app.getPath('userData'), 'settings.json');
   accountFile = path.join(app.getPath('userData'), 'account.enc');
+  runtimeRoot = path.join(app.getPath('userData'), 'minecraft-runtime');
+  await fs.mkdir(runtimeRoot, { recursive: true });
+  if (!(await fs.lstat(runtimeRoot)).isDirectory()) throw new Error('The runtime cache folder is invalid.');
   try {
     config = settingValues(await readJson(configFile, {}), MAX_RAM);
   } catch {
@@ -342,9 +355,14 @@ async function initialize() {
   }
   refreshPresence();
   if (app.isPackaged && process.platform === 'win32' && build.githubRepository) {
-    const { autoUpdater } = require('electron-updater');
-    updates = createUpdates(autoUpdater, () => !job && !login && Boolean(config.gameDir), showUpdate);
-    showUpdate({ kind: 'checking', text: 'Checking for launcher updates…' });
+    if (build.updatePublicKey) {
+      const { autoUpdater } = require('electron-updater');
+      configureSignedUpdates(autoUpdater, build.githubRepository, build.updatePublicKey);
+      updates = createUpdates(autoUpdater, () => !job && !login && Boolean(config.gameDir), showUpdate);
+      showUpdate({ kind: 'checking', text: 'Checking for launcher updates…' });
+    } else {
+      showUpdate({ kind: 'disabled', text: 'Automatic updates require a build with a trusted update key.' });
+    }
   }
   registerHandlers();
   createWindow();
