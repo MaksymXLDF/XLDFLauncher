@@ -129,8 +129,8 @@ async function prepareGame(config, profile, launcherVersion, report, signal, run
   if (!version) throw new Error('Choose an official Minecraft release from the list.');
   const cache = path.join(runtimeRoot, 'cache');
   const folder = versionFolder(config);
-  await createModsFolder(config);
   const loader = selectedLoader(config);
+  if (loader !== 'vanilla') await createModsFolder(config, loader);
   const game = loader === 'vanilla' ? await createGameFolder(config) : folder;
   const assets = path.join(cache, 'assets');
   const libraryRoot = path.join(cache, 'libraries');

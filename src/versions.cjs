@@ -25,7 +25,8 @@ function selectedLoader(config) {
   return config.loaders?.[config.version] || 'vanilla';
 }
 
-async function createModsFolder(config, loader) {
+async function createModsFolder(config, loader = selectedLoader(config)) {
+  if (loader === 'vanilla') throw new Error('Vanilla Minecraft does not use mods. Choose a mod loader first.');
   const folder = path.join(versionFolder(config, loader), 'mods');
   await fs.mkdir(folder, { recursive: true });
   return folder;

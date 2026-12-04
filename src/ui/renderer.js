@@ -166,7 +166,11 @@ function renderHome() {
 }
 
 function renderModsLabel() {
-  el('mods-version').textContent = data.loaderNames[el('loader-select').value] + ' · ' + el('version-select').value;
+  const loader = el('loader-select').value;
+  const vanilla = loader === 'vanilla';
+  el('open-mods').disabled = vanilla;
+  el('mods-version').textContent = vanilla ? 'Choose a mod loader'
+    : data.loaderNames[loader] + ' · ' + el('version-select').value;
 }
 
 function renderStatus(status) {

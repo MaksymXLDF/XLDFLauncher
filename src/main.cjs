@@ -8,6 +8,7 @@ const { pathToFileURL } = require('node:url');
 const { readJson, writeAtomic, fileExists } = require('./files.cjs');
 const { ramLimit, settingValues, validNickname } = require('./settings.cjs');
 const { prepareGame, privateLogPath, runGame } = require('./minecraft.cjs');
+const { beginOptionsSync } = require('./minecraft-options.cjs');
 const { versions, getVersion, createVersionFolders, createModsFolder, availableLoaders, loaderNames } = require('./versions.cjs');
 const { validClientId, signIn, renew, localProfile, LOGIN_URL } = require('./account.cjs');
 const { DISCORD_APP_ID, createPresence } = require('./presence.cjs');
@@ -151,6 +152,11 @@ async function launch() {
   job = { controller, running: false };
   lastLog = '';
   send('log', { clear: true });
+  const log = text => {
+    lastLog = (lastLog + text).slice(-100_000);
+    send('log', { text });
+  };
+  const optionsError = error => log(`[XLDF] Could not sync Minecraft settings: ${message(error)}\n`);
   let prepared;
   let label = launchConfig.version;
   try {
@@ -171,15 +177,15 @@ async function launch() {
     signal.throwIfAborted();
     label += ' ' + loaderNames[prepared.loader];
     lastLogFile = prepared.logFile;
+    const saveOptions = await beginOptionsSync(launchConfig, prepared.game).catch(optionsError);
+    signal.throwIfAborted();
     const result = await runGame(prepared, profile.accessToken, () => {
       job.running = true;
       presence.update(launchConfig.version, loaderNames[prepared.loader]);
       showStatus('running', 'Minecraft is running', label, 100);
       if (launchConfig.hideOnLaunch) mainWindow?.hide();
-    }, text => {
-      lastLog = (lastLog + text).slice(-100_000);
-      send('log', { text });
-    });
+    }, log);
+    if (saveOptions) await saveOptions().catch(optionsError);
     if (result.code !== 0) {
       const code = result.code ?? result.signal ?? '?';
       throw new Error(`Minecraft exited with code ${code}. Open Logs for details.`);

@@ -141,6 +141,9 @@ test('each loader and Minecraft version keeps its own mods, and legacy files are
   assert.deepEqual(await fs.readdir(forge16), ['forge.jar']);
   assert.deepEqual(await fs.readdir(forge26), []);
   await assert.rejects(createModsFolder({ ...loader, version: '1.12.2' }, 'fabric'), /compatible mod loader/);
+  await assert.rejects(createModsFolder({ gameDir, version: '26.3' }), /Vanilla Minecraft does not use mods/);
+  await assert.rejects(createModsFolder(loader, 'vanilla'), /Vanilla Minecraft does not use mods/);
+  await assert.rejects(fs.access(path.join(gameDir, 'versions', 'vanilla', '26.3', 'mods')), { code: 'ENOENT' });
 });
 
 test('local UUIDs are stable and specific to the saved nickname', () => {

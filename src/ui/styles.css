@@ -65,7 +65,7 @@ progress::-webkit-progress-value { background: #b99eff; border-radius: 8px; }
 #play { min-width: 152px; min-height: 48px; padding-inline: 18px; }
 .quick-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 11px; }
 .quick-card { min-width: 0; height: 75px; border: 1px solid var(--edge); border-radius: 11px; background: var(--panel); display: flex; gap: 12px; align-items: center; padding: 10px 13px; text-align: left; color: inherit; }
-.quick-card:hover { border-color: #625385; background: #1c1d2d; }
+.quick-card:hover:enabled { border-color: #625385; background: #1c1d2d; }
 .tile-icon { flex: none; border-radius: 9px; width: 37px; height: 37px; background: #292243; display: grid; place-items: center; color: #c4aaff; }
 .quick-card strong, .quick-card small { display: block; }
 .quick-card > span:not(.tile-icon) { min-width: 0; }
