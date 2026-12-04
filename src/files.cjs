@@ -49,6 +49,7 @@ async function matches(file, item, signal) {
   try {
     const stat = await fs.stat(file);
     if (!stat.isFile() || (item.size !== undefined && stat.size !== item.size)) return false;
+    if (!item.sha256 && !item.sha1 && item.validateFile) return item.validateFile(file);
     const hash = createHash(item.sha256 ? 'sha256' : 'sha1');
     for await (const chunk of createReadStream(file, { signal })) hash.update(chunk);
     return hash.digest('hex') === (item.sha256 || item.sha1);
@@ -84,7 +85,7 @@ async function download(item, file, signal, onDownload) {
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       const downloadSignal = requestSignal(signal, item.timeoutMs ?? 180_000);
-      const response = await fetch(item.url, { signal: downloadSignal });
+      const response = await fetch(item.url, { signal: downloadSignal, redirect: item.redirect });
       if (!response.ok || !response.body) {
         await response.body?.cancel();
         throw new Error(`HTTP ${response.status}`);

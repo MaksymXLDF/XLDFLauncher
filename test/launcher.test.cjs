@@ -10,7 +10,8 @@ const { once } = require('node:events');
 const test = require('node:test');
 const { ramLimit, settingValues } = require('../src/settings.cjs');
 const { planLibraries, launchArguments } = require('../src/minecraft.cjs');
-const { DEFAULT_VERSION, versions, getVersion, gameFolder, createGameFolder } = require('../src/versions.cjs');
+const { DEFAULT_VERSION, versions, getVersion, gameFolder, createGameFolder,
+  createVersionFolders, createModsFolder, selectedLoader } = require('../src/versions.cjs');
 const { javaMajor, javaMajors } = require('../src/java.cjs');
 const { childPath, download, downloadGroup, writeAtomic } = require('../src/files.cjs');
 const { localProfile } = require('../src/account.cjs');
@@ -115,6 +116,31 @@ test('existing settings retain Java 8 and the selected version and Microsoft pro
   assert.equal(gameFolder(newest), path.join(folder, 'instances', '26.3', 'local'));
   assert.equal(javaMajor('openjdk version "1.8.0_514"'), 8);
   assert.equal(javaMajor('openjdk version "25.0.5"'), 25);
+});
+
+test('each loader and Minecraft version keeps its own mods, and legacy files are migrated safely', async t => {
+  const gameDir = await fs.mkdtemp(path.join(os.tmpdir(), 'xldf-mods-'));
+  t.after(() => fs.rm(gameDir, { recursive: true, force: true }));
+  const legacy = path.join(gameDir, 'version', '1.16.5');
+  await fs.mkdir(path.join(legacy, 'mods'), { recursive: true });
+  await fs.writeFile(path.join(legacy, 'mods', 'legacy.jar'), 'keep it');
+  await createVersionFolders(gameDir);
+  assert.equal(await fs.readFile(path.join(gameDir, 'versions', 'vanilla', '1.16.5', 'mods', 'legacy.jar'), 'utf8'), 'keep it');
+
+  const loader = settingValues({ gameDir, version: '26.3', loaders: { '26.3': 'fabric', '1.16.5': 'forge' } }, 8192);
+  assert.equal(selectedLoader(loader), 'fabric');
+  const fabric26 = await createModsFolder(loader);
+  const forge16 = await createModsFolder({ ...loader, version: '1.16.5' });
+  const forge26 = await createModsFolder(loader, 'forge');
+  assert.equal(fabric26, path.join(gameDir, 'versions', 'fabric', '26.3', 'mods'));
+  assert.equal(forge16, path.join(gameDir, 'versions', 'forge', '1.16.5', 'mods'));
+  assert.equal(forge26, path.join(gameDir, 'versions', 'forge', '26.3', 'mods'));
+  await fs.writeFile(path.join(fabric26, 'fabric.jar'), 'only Fabric 26.3');
+  await fs.writeFile(path.join(forge16, 'forge.jar'), 'only Forge 1.16.5');
+  assert.deepEqual(await fs.readdir(fabric26), ['fabric.jar']);
+  assert.deepEqual(await fs.readdir(forge16), ['forge.jar']);
+  assert.deepEqual(await fs.readdir(forge26), []);
+  await assert.rejects(createModsFolder({ ...loader, version: '1.12.2' }, 'fabric'), /compatible mod loader/);
 });
 
 test('local UUIDs are stable and specific to the saved nickname', () => {

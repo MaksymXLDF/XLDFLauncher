@@ -16,7 +16,7 @@ contextBridge.exposeInMainWorld('xldf', {
   saveOptions: options => invoke('saveOptions', options),
   play: () => invoke('play'),
   cancel: () => invoke('cancel'),
-  showFolder: folder => invoke('showFolder', folder),
+  showFolder: (folder, version, loader) => invoke('showFolder', folder, version, loader),
   signIn: () => invoke('signIn'),
   cancelSignIn: () => invoke('cancelSignIn'),
   signOut: () => invoke('signOut'),

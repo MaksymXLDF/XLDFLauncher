@@ -102,9 +102,9 @@ function createPresence(createClient = createDiscordClient, retryMs = 2_000) {
     if (applicationId) void connect();
   }
 
-  function update(version = '') {
+  function update(version = '', loader = 'Vanilla') {
     const details = version ? 'In Game' : 'In the Main Menu';
-    const state = version ? `Minecraft ${version} · Vanilla` : undefined;
+    const state = version ? `Minecraft ${version} · ${loader}` : undefined;
     if (activity.details === details && activity.state === state) return;
     activity = { details, state, startTimestamp: Date.now() };
     if (session) void flush(session);

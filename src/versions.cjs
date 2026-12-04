@@ -3,11 +3,36 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const versions = require('../version/catalog.json');
+const loaderCatalog = require('../version/loaders.json');
+const loaderNames = { vanilla: 'Vanilla', fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' };
 const DEFAULT_VERSION = '1.16.5';
 const versionById = new Map(versions.map(version => [version.id, version]));
 
 function getVersion(id) {
   return versionById.get(id);
+}
+
+function versionFolder(config, loader = selectedLoader(config)) {
+  const version = getVersion(config.version);
+  if (!version) throw new Error('Choose an official Minecraft release from the list.');
+  if (loader !== 'vanilla' && !Object.hasOwn(availableLoaders(version.id), loader)) {
+    throw new Error('Choose a compatible mod loader for this Minecraft version.');
+  }
+  return path.join(config.gameDir, 'versions', loader, version.id);
+}
+
+function selectedLoader(config) {
+  return config.loaders?.[config.version] || 'vanilla';
+}
+
+async function createModsFolder(config, loader) {
+  const folder = path.join(versionFolder(config, loader), 'mods');
+  await fs.mkdir(folder, { recursive: true });
+  return folder;
+}
+
+function availableLoaders(version) {
+  return loaderCatalog[version] || {};
 }
 
 function gameFolder(config) {
@@ -28,6 +53,25 @@ async function directoryExists(directory) {
   }
 }
 
+async function createVersionFolders(root) {
+  await Promise.all(Object.keys(loaderNames).map(loader =>
+    fs.mkdir(path.join(root, 'versions', loader), { recursive: true })));
+  const legacy = path.join(root, 'version');
+  if (!await directoryExists(legacy)) return;
+  const entries = await fs.readdir(legacy, { withFileTypes: true });
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !getVersion(entry.name)) continue;
+    const target = versionFolder({ gameDir: root, version: entry.name }, 'vanilla');
+    if (await directoryExists(target)) continue;
+    await fs.rename(path.join(legacy, entry.name), target).catch(error => {
+      if (!['ENOENT', 'EEXIST', 'ENOTEMPTY', 'EISDIR'].includes(error.code)) throw error;
+    });
+  }
+  await fs.rmdir(legacy).catch(error => {
+    if (error.code !== 'ENOTEMPTY' && error.code !== 'ENOENT') throw error;
+  });
+}
+
 async function createGameFolder(config) {
   const folder = gameFolder(config);
   if (config.profileMode !== 'microsoft' && !await directoryExists(folder)) {
@@ -38,4 +82,5 @@ async function createGameFolder(config) {
   return folder;
 }
 
-module.exports = { DEFAULT_VERSION, versions, getVersion, gameFolder, createGameFolder };
+module.exports = { DEFAULT_VERSION, versions, getVersion, gameFolder, createGameFolder,
+  versionFolder, createVersionFolders, createModsFolder, availableLoaders, loaderNames, selectedLoader };

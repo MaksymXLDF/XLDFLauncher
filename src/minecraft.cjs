@@ -5,8 +5,9 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const os = require('node:os');
-const { childPath, download, downloadGroup, unzipTo, writeAtomic } = require('./files.cjs');
-const { getVersion, createGameFolder } = require('./versions.cjs');
+const { childPath, download, downloadGroup, unzipTo, writeAtomic, fileExists } = require('./files.cjs');
+const { getVersion, createGameFolder, versionFolder, createModsFolder, loaderNames, selectedLoader } = require('./versions.cjs');
+const { installLoader } = require('./mod-loaders.cjs');
 const { prepareJava } = require('./java.cjs');
 const { redactStream } = require('./safe-log.cjs');
 
@@ -37,7 +38,7 @@ function planLibraries(metadata, libraryRoot, platform) {
     if (!allowed(library.rules, {}, platform)) continue;
     // The current Windows build runs a 64-bit Intel/AMD JVM. Avoid placing
     // alternate architecture native DLLs earlier in its classpath.
-    if (/:natives-[^:]+-(?:x86|arm32|arm64|ppc64le|riscv64)$/.test(library.name)) continue;
+    if (alternateNative(library.name)) continue;
     let artifact = library.downloads.artifact;
     const part = /^org\.apache\.logging\.log4j:log4j-(api|core|slf4j18-impl):2\.(?:8\.1|14\.1|17\.0)$/.exec(library.name)?.[1];
     if (part) {
@@ -57,6 +58,10 @@ function planLibraries(metadata, libraryRoot, platform) {
     natives.push({ ...item, file: childPath(libraryRoot, item.path), excludes: library.extract?.exclude || ['META-INF/'] });
   }
   return { artifacts, natives };
+}
+
+function alternateNative(name) {
+  return /:natives-[^:]+-(?:x86|arm32|arm64|ppc64le|riscv64)$/.test(name);
 }
 
 function expandArguments(argumentsList, features, values, platform) {
@@ -82,6 +87,10 @@ function launchArguments(metadata, config, profile, locations, platform = PLATFO
     auth_player_name: profile.name,
     auth_uuid: profile.id,
     auth_access_token: signedIn ? 'XLDF_TOKEN_FROM_STDIN' : '0',
+    auth_session: signedIn ? 'XLDF_TOKEN_FROM_STDIN' : '0',
+    user_properties: '{}',
+    library_directory: locations.libraryRoot,
+    classpath_separator: path.delimiter,
     user_type: profile.userType || 'msa',
     launcher_name: 'XLDF',
     launcher_version: locations.launcherVersion,
@@ -119,8 +128,12 @@ async function prepareGame(config, profile, launcherVersion, report, signal, run
   const version = getVersion(config.version);
   if (!version) throw new Error('Choose an official Minecraft release from the list.');
   const cache = path.join(runtimeRoot, 'cache');
-  const game = await createGameFolder(config);
+  const folder = versionFolder(config);
+  await createModsFolder(config);
+  const loader = selectedLoader(config);
+  const game = loader === 'vanilla' ? await createGameFolder(config) : folder;
   const assets = path.join(cache, 'assets');
+  const libraryRoot = path.join(cache, 'libraries');
   const versionDir = path.join(cache, 'versions', version.id);
   const groupProgress = (label, start, end) => (done, total, downloading) => {
     const title = downloading ? 'Downloading Minecraft Files' : 'Checking Cached Minecraft Files';
@@ -128,22 +141,40 @@ async function prepareGame(config, profile, launcherVersion, report, signal, run
     report(title, percent, `${label} · ${done} / ${total} files`);
   };
 
-  report('Checking Minecraft Version', 3, version.id + ' Vanilla');
+  report('Checking Minecraft Version', 3, version.id + ' · ' + loaderNames[loader]);
   const bytes = await fs.readFile(path.join(__dirname, '..', 'version', version.id + '.json'));
   if (createHash('sha1').update(bytes).digest('hex') !== version.sha1) {
     throw new Error(`The Minecraft ${version.id} profile is corrupt. Reinstall XLDF Launcher.`);
   }
   const metadata = JSON.parse(bytes);
-  await writeAtomic(path.join(config.gameDir, 'version', version.id, version.id + '.json'), bytes);
+  await writeAtomic(path.join(folder, version.id + '.json'), bytes);
+  if (loader !== 'vanilla') await writeAtomic(path.join(versionDir, version.id + '.json'), bytes);
   const java = await prepareJava(config, version.javaMajor, report, signal, path.join(runtimeRoot, 'java'));
 
-  const { artifacts, natives } = planLibraries(metadata, path.join(cache, 'libraries'), PLATFORM);
+  const { artifacts, natives } = planLibraries(metadata, libraryRoot, PLATFORM);
   const client = { ...metadata.downloads.client, file: path.join(versionDir, version.id + '.jar') };
   await downloadGroup([client, ...artifacts, ...natives], groupProgress('Game and libraries', 20, 53), signal);
+  let launchMetadata = metadata;
+  let classFiles = artifacts.map(item => item.file);
+  if (loader !== 'vanilla') {
+    const installed = await installLoader(loader, version.id, cache, java, report, signal);
+    const patchedLogging = new Map(artifacts.filter(item => item.sha256).map(item => [path.basename(path.dirname(path.dirname(item.file))), item.file]));
+    classFiles = installed.libraries.filter(lib => !lib.isNative && !alternateNative(lib.name)).map(lib => {
+      if (/^org\.apache\.logging\.log4j:log4j-(?:api|core|slf4j18-impl):2\.(?:8\.1|14\.1|17\.0)$/.test(lib.name)) {
+        const patched = patchedLogging.get(lib.artifactId);
+        if (patched) return patched;
+      }
+      return childPath(libraryRoot, lib.download.path);
+    });
+    for (const file of classFiles) {
+      if (!await fileExists(file)) throw new Error(`The mod loader library ${path.basename(file)} is missing.`);
+    }
+    launchMetadata = { ...metadata, id: installed.id, mainClass: installed.mainClass, arguments: installed.arguments };
+  }
 
   const assetIndex = metadata.assetIndex;
   const indexPath = childPath(assets, 'indexes/' + assetIndex.id + '.json');
-  await download(assetIndex, indexPath, signal, () => report('Downloading Minecraft Files', 53, 'Asset index'));
+  await download(assetIndex, indexPath, signal, () => report('Downloading Minecraft Files', 61, 'Asset index'));
   const index = JSON.parse(await fs.readFile(indexPath, 'utf8'));
   const objects = Object.values(index.objects).map(item => {
     if (!/^[a-f0-9]{40}$/.test(item.hash)) throw new Error('The Minecraft asset index is corrupt.');
@@ -155,7 +186,7 @@ async function prepareGame(config, profile, launcherVersion, report, signal, run
       file: path.join(assets, 'objects', address)
     };
   });
-  await downloadGroup(objects, groupProgress('Textures, languages and sounds', 54, 95), signal);
+  await downloadGroup(objects, groupProgress('Textures, languages and sounds', 62, 95), signal);
 
   report('Preparing to Launch', 97);
   const nativeFolder = await fs.mkdtemp(path.join(cache, 'natives-'));
@@ -170,16 +201,16 @@ async function prepareGame(config, profile, launcherVersion, report, signal, run
       const bootstrap = await fs.readFile(path.join(__dirname, 'game-bootstrap', file));
       await writeAtomic(path.join(bootstrapPath, file), bootstrap);
     }
-    const args = launchArguments(metadata, config, profile, {
-      game, assets, logConfig, launcherVersion, bootstrapPath,
+    const args = launchArguments(launchMetadata, config, profile, {
+      game, assets, logConfig, launcherVersion, bootstrapPath, libraryRoot,
       natives: nativeFolder,
-      classpath: [...artifacts.map(artifact => artifact.file), client.file].join(path.delimiter)
+      classpath: [...new Set(classFiles), client.file].join(path.delimiter)
     });
     signal.throwIfAborted();
     if (process.platform === 'win32' && args.join(' ').length + java.length > 30000) {
       throw new Error('The Minecraft folder path is too long. Choose a shorter path in Settings.');
     }
-    return { java, args, game, cleanup, logFile: privateLogPath(runtimeRoot, config) };
+    return { java, args, game, loader, cleanup, logFile: privateLogPath(runtimeRoot, config) };
   } catch (error) {
     await cleanup();
     throw error;

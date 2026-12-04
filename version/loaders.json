@@ -1,0 +1,263 @@
+{
+  "26.3": {
+    "fabric": true,
+    "forge": "66.1.9",
+    "neoforge": "26.3.0.119"
+  },
+  "26.2": {
+    "fabric": true,
+    "forge": "65.1.5",
+    "neoforge": "26.2.0.95"
+  },
+  "26.1.2": {
+    "fabric": true,
+    "forge": "64.1.5",
+    "neoforge": "26.1.2.130"
+  },
+  "26.1.1": {
+    "fabric": true,
+    "forge": "63.0.2",
+    "neoforge": "26.1.1.15-beta"
+  },
+  "26.1": {
+    "fabric": true,
+    "forge": "62.0.9",
+    "neoforge": "26.1.0.19-beta"
+  },
+  "1.21.11": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "61.2.4",
+    "neoforge": "21.11.48"
+  },
+  "1.21.10": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "60.1.18",
+    "neoforge": "21.10.64"
+  },
+  "1.21.9": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "59.0.5",
+    "neoforge": "21.9.16-beta"
+  },
+  "1.21.8": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "58.1.26",
+    "neoforge": "21.8.57"
+  },
+  "1.21.7": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "57.0.3",
+    "neoforge": "21.7.25-beta"
+  },
+  "1.21.6": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "56.0.9",
+    "neoforge": "21.6.20-beta"
+  },
+  "1.21.5": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "55.1.18",
+    "neoforge": "21.5.101"
+  },
+  "1.21.4": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "54.1.22",
+    "neoforge": "21.4.161"
+  },
+  "1.21.3": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "53.1.16",
+    "neoforge": "21.3.100"
+  },
+  "1.21.2": {
+    "fabric": true,
+    "quilt": true,
+    "neoforge": "21.2.1-beta"
+  },
+  "1.21.1": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "52.1.20",
+    "neoforge": "21.1.268"
+  },
+  "1.21": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "51.0.33",
+    "neoforge": "21.0.167"
+  },
+  "1.20.6": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "50.2.14",
+    "neoforge": "20.6.144"
+  },
+  "1.20.5": {
+    "fabric": true,
+    "quilt": true,
+    "neoforge": "20.5.21-beta"
+  },
+  "1.20.4": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "49.2.13",
+    "neoforge": "20.4.253"
+  },
+  "1.20.3": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "49.0.2",
+    "neoforge": "20.3.8-beta"
+  },
+  "1.20.2": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "48.1.0",
+    "neoforge": "20.2.93"
+  },
+  "1.20.1": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "47.4.28"
+  },
+  "1.20": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "46.0.14"
+  },
+  "1.19.4": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "45.4.0"
+  },
+  "1.19.3": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "44.1.0"
+  },
+  "1.19.2": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "43.5.0"
+  },
+  "1.19.1": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "42.0.9"
+  },
+  "1.19": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "41.1.0"
+  },
+  "1.18.2": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "40.3.0"
+  },
+  "1.18.1": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "39.1.0"
+  },
+  "1.18": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "38.0.17"
+  },
+  "1.17.1": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "37.1.1"
+  },
+  "1.17": {
+    "fabric": true,
+    "quilt": true
+  },
+  "1.16.5": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "36.2.34"
+  },
+  "1.16.4": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "35.1.4"
+  },
+  "1.16.3": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "34.1.0"
+  },
+  "1.16.2": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "33.0.61"
+  },
+  "1.16.1": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "32.0.108"
+  },
+  "1.16": {
+    "fabric": true,
+    "quilt": true
+  },
+  "1.15.2": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "31.2.57"
+  },
+  "1.15.1": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "30.0.51"
+  },
+  "1.15": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "29.0.4"
+  },
+  "1.14.4": {
+    "fabric": true,
+    "quilt": true,
+    "forge": "28.2.26"
+  },
+  "1.14.3": {
+    "fabric": true,
+    "forge": "27.0.60"
+  },
+  "1.14.2": {
+    "fabric": true,
+    "forge": "26.0.63"
+  },
+  "1.14.1": {
+    "fabric": true
+  },
+  "1.14": {
+    "fabric": true
+  },
+  "1.13.2": {
+    "forge": "25.0.223"
+  },
+  "1.13.1": {},
+  "1.13": {},
+  "1.12.2": {
+    "forge": "14.23.5.2859"
+  },
+  "1.12.1": {
+    "forge": "14.22.1.2478"
+  },
+  "1.12": {
+    "forge": "14.21.1.2387"
+  }
+}

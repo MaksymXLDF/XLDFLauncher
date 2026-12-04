@@ -1,9 +1,8 @@
 'use strict';
 
 const path = require('node:path');
-const { DEFAULT_VERSION, getVersion } = require('./versions.cjs');
+const { DEFAULT_VERSION, getVersion, availableLoaders } = require('./versions.cjs');
 const { javaMajors } = require('./java.cjs');
-const { validDiscordAppId } = require('./presence.cjs');
 
 const DEFAULT_NICKNAME = 'Player';
 
@@ -34,6 +33,9 @@ function settingValues(raw, maximumRam) {
   }
   const useMicrosoft = stored.profileMode === 'microsoft'
     || (stored.profileMode === undefined && stored.demo === false);
+  const loaders = Object.fromEntries(Object.entries(stored.loaders || {}).filter(([version, loader]) =>
+    getVersion(version) && typeof loader === 'string'
+    && Object.hasOwn(availableLoaders(version), loader)));
   return {
     gameDir: absolutePath(stored.gameDir),
     javaPaths,
@@ -45,8 +47,7 @@ function settingValues(raw, maximumRam) {
     height: number(stored.height, 720, 480, 4320),
     fullscreen: stored.fullscreen === true,
     hideOnLaunch: stored.hideOnLaunch === true,
-    discordEnabled: stored.discordEnabled !== false,
-    discordAppId: validDiscordAppId(stored.discordAppId) ? stored.discordAppId : '',
+    loaders,
     profileMode: useMicrosoft ? 'microsoft' : 'local'
   };
 }

@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, shell, clipboard, safeStorage, net } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell, clipboard, safeStorage, net, nativeImage } = require('electron');
 const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs/promises');
@@ -8,9 +8,9 @@ const { pathToFileURL } = require('node:url');
 const { readJson, writeAtomic, fileExists } = require('./files.cjs');
 const { ramLimit, settingValues, validNickname } = require('./settings.cjs');
 const { prepareGame, privateLogPath, runGame } = require('./minecraft.cjs');
-const { versions, getVersion } = require('./versions.cjs');
+const { versions, getVersion, createVersionFolders, createModsFolder, availableLoaders, loaderNames } = require('./versions.cjs');
 const { validClientId, signIn, renew, localProfile, LOGIN_URL } = require('./account.cjs');
-const { DISCORD_APP_ID, createPresence, validDiscordAppId } = require('./presence.cjs');
+const { DISCORD_APP_ID, createPresence } = require('./presence.cjs');
 const { createUpdates } = require('./updates.cjs');
 const { configureSignedUpdates } = require('./signed-updater.cjs');
 
@@ -32,7 +32,6 @@ let lastLogFile = '';
 let runtimeRoot;
 const selectedJava = new Set();
 let errorAtStartup = '';
-let defaultDiscordAppId = '';
 let updates;
 let updateStatus = { kind: 'disabled', text: 'Automatic updates are available in GitHub builds.' };
 
@@ -57,10 +56,6 @@ function showUpdate(value) {
   send('update', updateStatus);
 }
 
-function refreshPresence() {
-  presence.configure(config.discordEnabled ? config.discordAppId || defaultDiscordAppId : '');
-}
-
 function accountName() {
   return account?.name || '';
 }
@@ -73,23 +68,23 @@ function defaultFolder() {
 async function createGameFolders(folder) {
   await fs.mkdir(folder, { recursive: true });
   await fs.access(folder, fs.constants.W_OK);
-  await fs.mkdir(path.join(folder, 'version'), { recursive: true });
+  await createVersionFolders(folder);
   await fs.mkdir(path.join(folder, 'java'), { recursive: true });
 }
 
 function snapshot() {
   return {
     config, maxRamMb: MAX_RAM, totalRamMb: Math.floor(os.totalmem() / 1048576),
-    suggestedFolder: defaultFolder(), version: config.version, versions, launcherVersion: app.getVersion(),
+    suggestedFolder: defaultFolder(), version: config.version, launcherVersion: app.getVersion(),
+    versions: versions.map(version => ({ ...version, loaders: Object.keys(availableLoaders(version.id)) })),
     accountName: accountName(), accountEnabled: Boolean(clientId), status, authStatus, lastLog, errorAtStartup,
-    defaultDiscordAppId, updateStatus
+    loaderNames, updateStatus
   };
 }
 
 async function persist(settings) {
   await writeAtomic(configFile, JSON.stringify(settings, null, 2) + '\n');
   config = settings;
-  refreshPresence();
 }
 
 async function storeAccount(profile) {
@@ -101,6 +96,7 @@ async function storeAccount(profile) {
 }
 
 async function beginLogin() {
+  if (job || updates?.installing) throw new Error('Finish the current operation first.');
   if (!clientId) throw new Error('Set a Microsoft client ID to enable sign-in.');
   if (login) return;
   const controller = new AbortController();
@@ -127,11 +123,8 @@ function folderInside(folder, parent) {
 }
 
 async function saveSettings(update) {
-  if (job) throw new Error('Close Minecraft or cancel the launch before changing settings.');
+  if (job || updates?.installing) throw new Error('Finish the current operation before changing settings.');
   if (!update || typeof update !== 'object') throw new Error('Invalid settings.');
-  if (update.discordAppId && !validDiscordAppId(update.discordAppId)) {
-    throw new Error('Enter a valid Discord Application ID.');
-  }
   const settings = settingValues(update, MAX_RAM);
   for (const [major, binary] of Object.entries(settings.javaPaths)) {
     if (binary !== config.javaPaths[major] && !selectedJava.has(binary)) {
@@ -150,7 +143,7 @@ async function saveSettings(update) {
 }
 
 async function launch() {
-  if (job || updates?.installing) return;
+  if (job || updates?.installing || login) return;
   if (!config.gameDir) throw new Error('Choose a Minecraft folder first.');
   const launchConfig = { ...config };
   const controller = new AbortController();
@@ -159,7 +152,7 @@ async function launch() {
   lastLog = '';
   send('log', { clear: true });
   let prepared;
-  const label = launchConfig.version + ' Vanilla';
+  let label = launchConfig.version;
   try {
     showStatus('preparing', 'Preparing Minecraft', label, 1);
     let profile = localProfile(launchConfig.nickname);
@@ -176,10 +169,11 @@ async function launch() {
       showStatus('preparing', title, detail, percent);
     }, signal, runtimeRoot);
     signal.throwIfAborted();
+    label += ' ' + loaderNames[prepared.loader];
     lastLogFile = prepared.logFile;
     const result = await runGame(prepared, profile.accessToken, () => {
       job.running = true;
-      presence.update(launchConfig.version);
+      presence.update(launchConfig.version, loaderNames[prepared.loader]);
       showStatus('running', 'Minecraft is running', label, 100);
       if (launchConfig.hideOnLaunch) mainWindow?.hide();
     }, text => {
@@ -207,6 +201,7 @@ function registerHandlers() {
   const actions = {
     state: snapshot,
     chooseGameDir: async () => {
+      if (job || updates?.installing) throw new Error('Finish the current operation first.');
       const result = await dialog.showOpenDialog(mainWindow, {
         title: 'Choose a Minecraft folder',
         defaultPath: config.gameDir || app.getPath('documents'),
@@ -215,6 +210,7 @@ function registerHandlers() {
       return result.filePaths[0] || '';
     },
     chooseJava: async () => {
+      if (job || updates?.installing) throw new Error('Finish the current operation first.');
       const required = getVersion(config.version).javaMajor;
       const result = await dialog.showOpenDialog(mainWindow, {
         title: `Choose Java ${required}`, defaultPath: config.javaPaths[required] || undefined,
@@ -232,13 +228,20 @@ function registerHandlers() {
     saveOptions: async update => {
       if (!getVersion(update?.version)) throw new Error('Choose an official Minecraft release from the list.');
       if (!validNickname(update.nickname)) throw new Error('Use 3–16 letters, numbers, or underscores in your player name.');
-      return saveSettings({ ...config, version: update.version, nickname: update.nickname });
+      const loaders = { ...config.loaders };
+      if (update.loader === 'vanilla') delete loaders[update.version];
+      else if (typeof update.loader === 'string' && Object.hasOwn(availableLoaders(update.version), update.loader)) {
+        loaders[update.version] = update.loader;
+      } else if (update.loader !== undefined) {
+        throw new Error('Choose a compatible mod loader for this version.');
+      }
+      return saveSettings({ ...config, loaders, version: update.version, nickname: update.nickname });
     },
     play: launch,
     cancel: () => {
       if (job && !job.running) job.controller.abort();
     },
-    showFolder: async type => {
+    showFolder: async (type, version, loader) => {
       if (!config.gameDir) throw new Error('Choose a Minecraft folder first.');
       if (type === 'log') {
         const log = lastLogFile || privateLogPath(runtimeRoot, config);
@@ -246,13 +249,15 @@ function registerHandlers() {
         shell.showItemInFolder(log);
         return;
       }
-      const error = await shell.openPath(config.gameDir);
-      if (error) throw new Error('Windows could not open the Minecraft folder.');
+      if (type !== 'game' && type !== 'mods') throw new Error('Unknown folder.');
+      const folder = type === 'mods' ? await createModsFolder({ ...config, version }, loader) : config.gameDir;
+      const error = await shell.openPath(folder);
+      if (error) throw new Error('Windows could not open the folder.');
     },
     signIn: beginLogin,
     cancelSignIn: () => login?.abort(),
     signOut: async () => {
-      if (job || login) throw new Error('Finish the current operation first.');
+      if (job || login || updates?.installing) throw new Error('Finish the current operation first.');
       await persist({ ...config, profileMode: 'local' });
       await fs.rm(accountFile, { force: true });
       account = null;
@@ -279,17 +284,19 @@ function registerHandlers() {
 }
 
 function createWindow() {
+  const icon = nativeImage.createFromPath(path.join(__dirname, 'ui', 'icon.png'));
   mainWindow = new BrowserWindow({
     title: 'XLDF Launcher',
     width: 1160, height: 790, minWidth: 790, minHeight: 640,
     backgroundColor: '#0e101a',
-    icon: path.join(__dirname, 'ui', 'icon.png'),
+    icon,
     autoHideMenuBar: true, show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false
     }
   });
+  mainWindow.setIcon(icon);
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', event => event.preventDefault());
   mainWindow.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
@@ -324,8 +331,7 @@ async function initialize() {
   const build = await readJson(path.join(__dirname, 'build-config.json'), {});
   const candidate = [local?.clientId, process.env.XLDF_MSA_CLIENT_ID, build.clientId].find(validClientId);
   clientId = candidate || '';
-  defaultDiscordAppId = [local?.discordAppId, process.env.XLDF_DISCORD_APP_ID, build.discordAppId].find(validDiscordAppId) || DISCORD_APP_ID;
-  refreshPresence();
+  presence.configure(DISCORD_APP_ID);
   if (clientId && safeStorage.isEncryptionAvailable() && await fileExists(accountFile)) {
     try {
       const stored = JSON.parse(safeStorage.decryptString(await fs.readFile(accountFile)));

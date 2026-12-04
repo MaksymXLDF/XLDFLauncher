@@ -13,7 +13,7 @@
 body { margin: 0; }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
-button:disabled { opacity: .5; cursor: default; }
+button:disabled { opacity: .55; cursor: default; filter: grayscale(1); }
 button, input, select, pre { outline-offset: 4px; }
 :focus-visible { outline: 2px solid #c2aeff; }
 svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex: none; }
@@ -68,6 +68,7 @@ progress::-webkit-progress-value { background: #b99eff; border-radius: 8px; }
 .quick-card:hover { border-color: #625385; background: #1c1d2d; }
 .tile-icon { flex: none; border-radius: 9px; width: 37px; height: 37px; background: #292243; display: grid; place-items: center; color: #c4aaff; }
 .quick-card strong, .quick-card small { display: block; }
+.quick-card > span:not(.tile-icon) { min-width: 0; }
 .quick-card strong { font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .quick-card small { font-size: 11px; color: var(--muted); margin-top: 2px; }
 .path-label { min-width: 0; }
@@ -87,7 +88,8 @@ input[type="range"] { width: 100%; display: block; accent-color: #b698ff; margin
 .range-captions { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
 input[type="text"], input[type="number"], select { border: 1px solid #34364b; border-radius: 8px; background: #121420; padding: 9px 11px; color: #f3efff; min-width: 0; width: 100%; }
 input::placeholder { color: #aaa8bc; }
-input:disabled { opacity: .55; }
+input:disabled, select:disabled { opacity: .55; filter: grayscale(1); }
+select option:disabled { color: #858395; }
 .input-row { display: flex; align-items: stretch; gap: 8px; }
 .input-row input { flex: 1; font-size: 13px; }
 .toggle-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; min-height: 32px; }
@@ -116,6 +118,7 @@ dialog .form-footer { margin-top: 14px; }
   .app-shell { grid-template-columns: 184px minmax(0,1fr); }
   .topbar, .content { padding-inline: 23px; }
   .sidebar { padding-inline: 12px; }
+  .quick-arrow { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
@@ -124,7 +127,7 @@ dialog .form-footer { margin-top: 14px; }
 
 .launch-options {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px 14px;
   margin-top: 14px;
   padding: 12px 14px 9px;
@@ -137,4 +140,22 @@ dialog .form-footer { margin-top: 14px; }
 .launch-options select:not(:disabled) { cursor: pointer; }
 .launch-hint { grid-column: 2; color: var(--muted); font-size: 11px; }
 .update-banner { margin-bottom: 13px; padding: 10px 14px; color: #e4d9ff; background: #241c37; border: 1px solid #47385f; border-radius: 9px; font-size: 13px; }
-.settings-card .discord-id { margin-top: 5px; max-width: 360px; }
+.quick-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#hero-loader { color: inherit; margin: 0; }
+.update-screen { min-height: 100vh; display: grid; place-items: center; padding: 36px; background: #10111b; }
+.update-card { width: min(680px, 100%); overflow: hidden; border: 1px solid #4b3d6a; border-radius: 18px; background: var(--panel); box-shadow: 0 14px 40px #08061080; }
+.update-art { height: clamp(150px, 33vh, 260px); background: #26203e url("hero.webp") center 54% / cover no-repeat; }
+.update-body { padding: 28px 32px 32px; }
+.update-body img { border-radius: 10px; }
+.update-body h1 { margin: 9px 0 13px; font-size: 28px; }
+.update-line { display: flex; justify-content: space-between; gap: 12px; color: #dcd2f1; }
+.update-line strong { color: var(--accent); font-variant-numeric: tabular-nums; }
+#update-screen-progress { height: 9px; margin-top: 14px; }
+#update-screen-progress:indeterminate::-webkit-progress-bar {
+  background: linear-gradient(90deg,#29283c 28%,#b99eff 50%,#29283c 72%) 0 / 250% 100%;
+  animation: update-progress 1.6s ease-in-out infinite alternate;
+}
+@keyframes update-progress { to { background-position: 100% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  #update-screen-progress:indeterminate::-webkit-progress-bar { animation: none; }
+}

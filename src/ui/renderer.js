@@ -9,12 +9,28 @@ let data;
 let noticeTimer;
 let view = 'home';
 let optionWrites = Promise.resolve();
+let launchRequested = false;
 
 const currentVersion = () => data.versions.find(version => version.id === data.config.version);
 const usesLocalProfile = () => data.config.profileMode === 'local';
+const gameActive = () => launchRequested || ['preparing', 'running'].includes(data.status.kind);
+const blocked = () => gameActive() || data.updateStatus.kind === 'installing';
+
+function supportsLoader(version, loader) {
+  return loader === 'vanilla' || version.loaders.includes(loader);
+}
+
+function renderVersionAvailability() {
+  const loader = el('loader-select').value;
+  for (const [index, option] of Array.from(el('version-select').options).entries()) {
+    option.disabled = !supportsLoader(data.versions[index], loader);
+  }
+}
 
 function renderLaunchOptions() {
   el('version-select').value = data.config.version;
+  el('loader-select').value = data.config.loaders[data.config.version] || 'vanilla';
+  renderVersionAvailability();
   el('nickname').value = usesLocalProfile() ? data.config.nickname : data.accountName;
   el('nickname').readOnly = !usesLocalProfile();
   el('nickname-hint').textContent = usesLocalProfile()
@@ -25,10 +41,12 @@ function renderLaunchOptions() {
 function saveLaunchOptions() {
   const update = {
     version: el('version-select').value,
-    nickname: usesLocalProfile() ? el('nickname').value.trim() : data.config.nickname
+    nickname: usesLocalProfile() ? el('nickname').value.trim() : data.config.nickname,
+    loader: el('loader-select').value
   };
   const task = optionWrites.then(async () => {
-    if (update.version === data.config.version && update.nickname === data.config.nickname) return;
+    if (update.version === data.config.version && update.nickname === data.config.nickname
+      && update.loader === (data.config.loaders[update.version] || 'vanilla')) return;
     data.config = await api.saveOptions(update);
     renderHome();
     renderSettings();
@@ -81,7 +99,7 @@ function displayPage(name) {
 }
 
 function renderResolution() {
-  const isCustom = el('custom-resolution').checked && !el('fullscreen').checked;
+  const isCustom = !blocked() && el('custom-resolution').checked && !el('fullscreen').checked;
   el('width').disabled = !isCustom;
   el('height').disabled = !isCustom;
 }
@@ -102,9 +120,6 @@ function renderSettings() {
   el('hide-on-launch').checked = config.hideOnLaunch;
   el('width').value = config.width;
   el('height').value = config.height;
-  el('discord-enabled').checked = config.discordEnabled;
-  el('discord-id').value = config.discordAppId || '';
-  el('discord-id').placeholder = data.defaultDiscordAppId || 'Enter your Application ID';
   renderResolution();
 }
 
@@ -112,11 +127,30 @@ function renderUpdate(update) {
   if (!data) return;
   data.updateStatus = update;
   el('update-settings-text').textContent = update.text;
-  el('update-banner').hidden = !['checking', 'downloading', 'ready', 'waiting', 'installing', 'error'].includes(update.kind);
+  renderUpdateScreen();
+  renderControls();
+}
+
+function renderUpdateScreen() {
+  const update = data.updateStatus;
+  const inUpdate = !gameActive() && !el('setup').open
+    && (['ready', 'installing'].includes(update.kind)
+      || (update.kind === 'downloading' && !['pending', 'code'].includes(data.authStatus.kind)));
+  el('update-screen').hidden = !inUpdate;
+  el('app-shell').hidden = inUpdate;
+  el('update-banner').hidden = inUpdate
+    || !['checking', 'downloading', 'ready', 'waiting', 'installing', 'error'].includes(update.kind);
   el('update-text').textContent = update.text;
-  el('update-progress').hidden = !Number.isFinite(update.percent);
-  if (Number.isFinite(update.percent)) el('update-progress').value = update.percent;
-  el('play').disabled = ['preparing', 'running'].includes(data.status.kind) || update.kind === 'installing';
+  el('update-stage').textContent = update.text;
+  const percent = Number.isFinite(update.percent);
+  el('update-progress').hidden = !percent;
+  el('update-percentage').textContent = percent ? update.percent + '%' : '';
+  if (percent) {
+    el('update-progress').value = update.percent;
+    el('update-screen-progress').value = update.percent;
+  } else {
+    el('update-screen-progress').removeAttribute('value');
+  }
 }
 
 function renderHome() {
@@ -125,15 +159,20 @@ function renderHome() {
   el('home-folder').title = dir;
   el('home-ram').textContent = ramDisplay(data.config.ramMb);
   el('hero-version').textContent = data.config.version;
+  el('hero-loader').textContent = data.loaderNames[data.config.loaders[data.config.version] || 'vanilla'];
+  renderModsLabel();
   el('identity-label').textContent = usesLocalProfile() ? data.config.nickname : data.accountName;
   el('build-number').textContent = data.launcherVersion;
+}
+
+function renderModsLabel() {
+  el('mods-version').textContent = data.loaderNames[el('loader-select').value] + ' · ' + el('version-select').value;
 }
 
 function renderStatus(status) {
   if (!data) return;
   data.status = status;
   const preparing = status.kind === 'preparing';
-  const active = preparing || status.kind === 'running';
   const percent = Math.round(status.percent);
   el('play-status').textContent = status.title;
   el('play-status').classList.toggle('error', status.kind === 'error');
@@ -142,14 +181,25 @@ function renderStatus(status) {
   el('progress-label').hidden = !preparing;
   el('game-progress').hidden = !preparing;
   el('game-progress').value = percent;
-  el('play').hidden = preparing;
-  el('play').disabled = active || data.updateStatus.kind === 'installing';
   el('cancel').hidden = !preparing;
-  el('cancel').disabled = false;
-  el('save-settings').disabled = active;
-  el('version-select').disabled = active;
-  el('nickname').disabled = active;
-  renderAuth(data.authStatus);
+  if (!preparing) el('cancel').disabled = false;
+  renderUpdateScreen();
+  renderControls();
+}
+
+function renderControls() {
+  const disabled = blocked();
+  for (const id of ['version-select', 'nickname', 'loader-select', 'ram', 'browse-game', 'browse-java',
+    'reset-java', 'custom-resolution', 'fullscreen', 'hide-on-launch', 'save-settings']) el(id).disabled = disabled;
+  const authPending = ['pending', 'code'].includes(data.authStatus.kind);
+  el('play').disabled = disabled || authPending;
+  el('play').querySelector('span').textContent = data.status.kind === 'running' ? 'In Game'
+    : gameActive() ? 'Launching…' : 'Play';
+  el('sign-in').disabled = disabled || !data.accountEnabled;
+  el('sign-out').disabled = disabled || authPending;
+  el('use-account').disabled = disabled || authPending || !usesLocalProfile();
+  el('use-local').disabled = disabled || authPending || usesLocalProfile();
+  renderResolution();
 }
 
 function renderAuth(auth) {
@@ -158,7 +208,6 @@ function renderAuth(auth) {
   if (Object.hasOwn(auth, 'accountName')) data.accountName = auth.accountName;
   const signed = Boolean(data.accountName);
   const pending = auth.kind === 'pending' || auth.kind === 'code';
-  const active = ['preparing', 'running'].includes(data.status.kind);
 
   el('account-description').textContent = signed
     ? 'Minecraft profile: ' + data.accountName
@@ -166,12 +215,8 @@ function renderAuth(auth) {
       ? 'Sign in with an account that owns Minecraft Java Edition.'
       : 'This build needs an XLDF client ID with access to Minecraft Services.';
   el('sign-in').hidden = signed || pending;
-  el('sign-in').disabled = !data.accountEnabled;
   el('sign-out').hidden = !signed;
-  el('sign-out').disabled = active || pending;
   el('use-account').hidden = !signed;
-  el('use-account').disabled = active || !usesLocalProfile();
-  el('use-local').disabled = active || usesLocalProfile();
   el('cancel-auth').hidden = !pending;
   el('device-code').hidden = auth.kind !== 'code';
   el('code-value').textContent = auth.code || '';
@@ -180,6 +225,8 @@ function renderAuth(auth) {
   if (auth.kind === 'pending') formMessage('account-message', 'Waiting for a Microsoft code…');
   if (auth.kind === 'code' || auth.kind === 'idle') formMessage('account-message', '');
   if (auth.kind === 'success') formMessage('account-message', 'Signed in. Select Use this profile to play.');
+  renderUpdateScreen();
+  renderControls();
 }
 
 function renderLog(update) {
@@ -209,6 +256,11 @@ async function useProfile(profileMode) {
 
 async function ready() {
   data = await api.state();
+  for (const [id, label] of Object.entries(data.loaderNames)) {
+    const option = new Option(label, id);
+    option.disabled = !data.versions.some(version => supportsLoader(version, id));
+    el('loader-select').add(option);
+  }
   for (const version of data.versions) {
     el('version-select').add(new Option(version.id, version.id));
   }
@@ -216,6 +268,7 @@ async function ready() {
   renderHome();
   renderSettings();
   renderStatus(data.status);
+  renderAuth(data.authStatus);
   renderUpdate(data.updateStatus);
   if (data.lastLog) el('log-output').textContent = data.lastLog;
   if (data.errorAtStartup) showNotice(data.errorAtStartup);
@@ -237,6 +290,7 @@ el('finish-setup').addEventListener('click', act(async () => {
     el('setup').close();
     renderSettings();
     renderHome();
+    renderUpdateScreen();
   } finally {
     el('finish-setup').disabled = false;
   }
@@ -262,9 +316,7 @@ el('settings-form').addEventListener('submit', act(async () => {
     width: el('width').value,
     height: el('height').value,
     fullscreen: el('fullscreen').checked,
-    hideOnLaunch: el('hide-on-launch').checked,
-    discordEnabled: el('discord-enabled').checked,
-    discordAppId: el('discord-id').value.trim()
+    hideOnLaunch: el('hide-on-launch').checked
   });
   renderSettings();
   renderHome();
@@ -272,6 +324,17 @@ el('settings-form').addEventListener('submit', act(async () => {
 }, 'settings-message'));
 el('launch-options').addEventListener('submit', act(saveLaunchOptions));
 el('version-select').addEventListener('change', act(async () => {
+  renderModsLabel();
+  await saveLaunchOptions();
+}));
+el('loader-select').addEventListener('change', act(async () => {
+  const loader = el('loader-select').value;
+  const selected = el('version-select');
+  renderVersionAvailability();
+  if (!selected.selectedOptions.length || selected.selectedOptions[0].disabled) {
+    selected.value = data.versions.find(version => supportsLoader(version, loader)).id;
+  }
+  renderModsLabel();
   await saveLaunchOptions();
 }));
 el('nickname').addEventListener('change', act(async () => {
@@ -279,14 +342,24 @@ el('nickname').addEventListener('change', act(async () => {
 }));
 el('play').addEventListener('click', act(async () => {
   if (!el('launch-options').reportValidity()) return;
-  await saveLaunchOptions();
-  await api.play();
+  launchRequested = true;
+  renderControls();
+  try {
+    await saveLaunchOptions();
+    await api.play();
+  } finally {
+    launchRequested = false;
+    renderUpdateScreen();
+    renderControls();
+  }
 }));
 el('cancel').addEventListener('click', act(async () => {
   el('cancel').disabled = true;
   await api.cancel();
 }));
 el('open-folder').addEventListener('click', act(() => api.showFolder('game')));
+el('open-mods').addEventListener('click', act(() =>
+  api.showFolder('mods', el('version-select').value, el('loader-select').value)));
 el('open-log').addEventListener('click', act(() => api.showFolder('log')));
 el('sign-in').addEventListener('click', act(() => api.signIn(), 'account-message'));
 el('cancel-auth').addEventListener('click', act(() => api.cancelSignIn(), 'account-message'));
