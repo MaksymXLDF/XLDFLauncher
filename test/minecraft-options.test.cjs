@@ -64,3 +64,40 @@ test('new options use their own DataVersion and translate legacy key and graphic
   await beginOptionsSync(legacyConfig, legacy);
   assert.match(await fs.readFile(legacyFile, 'utf8'), /^key_key.forward:200$/m);
 });
+
+test('welcome is shown the first time and a dismissal is carried into other supported profiles', async t => {
+  const gameDir = await fs.mkdtemp(path.join(os.tmpdir(), 'xldf-welcome-'));
+  t.after(() => fs.rm(gameDir, { recursive: true, force: true }));
+  const old = { gameDir, version: '1.19.4' };
+  const current = { gameDir, version: '26.3' };
+  const oldGame = await createGameFolder(old);
+  const currentGame = await createGameFolder(current);
+  const oldOptions = path.join(oldGame, 'options.txt');
+  await fs.writeFile(path.join(gameDir, '.xldf-minecraft-options.json'), JSON.stringify({ guiScale: '2' }));
+  const finish = await beginOptionsSync(old, oldGame);
+  assert.doesNotMatch(await fs.readFile(oldOptions, 'utf8'), /onboardAccessibility/);
+  await fs.appendFile(oldOptions, 'onboardAccessibility:false\n');
+  await finish();
+  await beginOptionsSync(current, currentGame);
+  assert.match(await fs.readFile(path.join(currentGame, 'options.txt'), 'utf8'), /^onboardAccessibility:false$/m);
+  const legacy = { gameDir, version: '1.16.5' };
+  const legacyGame = await createGameFolder(legacy);
+  await beginOptionsSync(legacy, legacyGame);
+  assert.doesNotMatch(await fs.readFile(path.join(legacyGame, 'options.txt'), 'utf8'), /onboardAccessibility/);
+});
+
+test('a prior dismissal is imported even when the old shared preferences did not track it', async t => {
+  const gameDir = await fs.mkdtemp(path.join(os.tmpdir(), 'xldf-welcome-import-'));
+  t.after(() => fs.rm(gameDir, { recursive: true, force: true }));
+  const source = await createGameFolder({ gameDir, version: '1.19.4' });
+  await fs.writeFile(path.join(source, 'options.txt'), 'version:3337\nonboardAccessibility:false\n');
+  await fs.writeFile(path.join(gameDir, '.xldf-minecraft-options.json'), JSON.stringify({ guiScale: '3' }));
+  const config = { gameDir, version: '26.3' };
+  const game = await createGameFolder(config);
+  const finish = await beginOptionsSync(config, game);
+  const applied = await fs.readFile(path.join(game, 'options.txt'), 'utf8');
+  assert.match(applied, /^onboardAccessibility:false$/m);
+  assert.match(applied, /^guiScale:3$/m);
+  await finish();
+  assert.equal(JSON.parse(await fs.readFile(path.join(gameDir, '.xldf-minecraft-options.json'))).onboardAccessibility, 'false');
+});

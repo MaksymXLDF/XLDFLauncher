@@ -73,31 +73,23 @@ test('Discord receives menu, game, menu and clear activity frames over IPC', { t
   assert.equal(await activity(() => presence.stop()), null);
 });
 
-test('launcher checks for updates automatically and waits until Minecraft has closed to install', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('launcher waits for the game before handing a verified update to the separate updater', async () => {
   const updater = new EventEmitter();
   const states = [];
   const installs = [];
   let busy = true;
   updater.checkForUpdates = async () => {
     updater.emit('checking-for-update');
-    updater.emit('update-available', { version: '1.3.1' });
-    updater.emit('download-progress', { percent: 48.2 });
-    updater.emit('update-downloaded', { version: '1.3.1' });
-    return { downloadPromise: Promise.resolve() };
+    return { isUpdateAvailable: true, updateInfo: { version: '1.3.8' } };
   };
-  updater.quitAndInstall = (...args) => installs.push(args);
-  const controller = createUpdates(updater, () => !busy, state => states.push(state));
+  const controller = createUpdates(updater, () => !busy, state => states.push(state), release => installs.push(release));
   await controller.check();
-  assert.equal(updater.autoDownload, true);
+  assert.equal(updater.autoDownload, false);
   assert.equal(updater.allowDowngrade, false);
-  assert.deepEqual(states.map(state => state.kind), ['checking', 'downloading', 'downloading', 'waiting']);
-  assert.equal(states[2].percent, 48);
-  t.mock.timers.tick(5000);
+  assert.deepEqual(states.map(state => state.kind), ['checking', 'waiting']);
   assert.deepEqual(installs, []);
   busy = false;
-  controller.tryInstall();
-  t.mock.timers.tick(1700);
-  assert.deepEqual(installs, [[true, true]]);
+  await controller.tryInstall();
+  assert.deepEqual(installs, [{ version: '1.3.8' }]);
   assert.equal(controller.installing, true);
 });
