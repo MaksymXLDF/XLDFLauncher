@@ -45,6 +45,21 @@ function gameFolder(config) {
   return path.join(config.gameDir, 'instances', version.id, mode);
 }
 
+function profileFiles(gameDir, filename) {
+  const files = new Set();
+  for (const { id: version } of versions) {
+    const config = { gameDir, version };
+    const local = gameFolder(config);
+    files.add(path.join(local, filename));
+    files.add(path.join(path.dirname(local), 'demo', filename));
+    files.add(path.join(gameFolder({ ...config, profileMode: 'microsoft' }), filename));
+    for (const loader of Object.keys(availableLoaders(version))) {
+      files.add(path.join(versionFolder(config, loader), filename));
+    }
+  }
+  return [...files];
+}
+
 async function directoryExists(directory) {
   try {
     return (await fs.lstat(directory)).isDirectory();
@@ -83,5 +98,5 @@ async function createGameFolder(config) {
   return folder;
 }
 
-module.exports = { DEFAULT_VERSION, versions, getVersion, gameFolder, createGameFolder,
+module.exports = { DEFAULT_VERSION, versions, getVersion, gameFolder, createGameFolder, profileFiles,
   versionFolder, createVersionFolders, createModsFolder, availableLoaders, loaderNames, selectedLoader };

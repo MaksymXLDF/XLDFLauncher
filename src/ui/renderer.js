@@ -127,30 +127,14 @@ function renderUpdate(update) {
   if (!data) return;
   data.updateStatus = update;
   el('update-settings-text').textContent = update.text;
-  renderUpdateScreen();
+  renderUpdateBanner();
   renderControls();
 }
 
-function renderUpdateScreen() {
+function renderUpdateBanner() {
   const update = data.updateStatus;
-  const inUpdate = !gameActive() && !el('setup').open
-    && (['ready', 'installing'].includes(update.kind)
-      || (update.kind === 'downloading' && !['pending', 'code'].includes(data.authStatus.kind)));
-  el('update-screen').hidden = !inUpdate;
-  el('app-shell').hidden = inUpdate;
-  el('update-banner').hidden = inUpdate
-    || !['checking', 'downloading', 'ready', 'waiting', 'installing', 'error'].includes(update.kind);
+  el('update-banner').hidden = !['checking', 'waiting', 'installing', 'error'].includes(update.kind);
   el('update-text').textContent = update.text;
-  el('update-stage').textContent = update.text;
-  const percent = Number.isFinite(update.percent);
-  el('update-progress').hidden = !percent;
-  el('update-percentage').textContent = percent ? update.percent + '%' : '';
-  if (percent) {
-    el('update-progress').value = update.percent;
-    el('update-screen-progress').value = update.percent;
-  } else {
-    el('update-screen-progress').removeAttribute('value');
-  }
 }
 
 function renderHome() {
@@ -187,7 +171,7 @@ function renderStatus(status) {
   el('game-progress').value = percent;
   el('cancel').hidden = !preparing;
   if (!preparing) el('cancel').disabled = false;
-  renderUpdateScreen();
+  renderUpdateBanner();
   renderControls();
 }
 
@@ -229,7 +213,7 @@ function renderAuth(auth) {
   if (auth.kind === 'pending') formMessage('account-message', 'Waiting for a Microsoft code…');
   if (auth.kind === 'code' || auth.kind === 'idle') formMessage('account-message', '');
   if (auth.kind === 'success') formMessage('account-message', 'Signed in. Select Use this profile to play.');
-  renderUpdateScreen();
+  renderUpdateBanner();
   renderControls();
 }
 
@@ -294,7 +278,7 @@ el('finish-setup').addEventListener('click', act(async () => {
     el('setup').close();
     renderSettings();
     renderHome();
-    renderUpdateScreen();
+    renderUpdateBanner();
   } finally {
     el('finish-setup').disabled = false;
   }
@@ -353,7 +337,7 @@ el('play').addEventListener('click', act(async () => {
     await api.play();
   } finally {
     launchRequested = false;
-    renderUpdateScreen();
+    renderUpdateBanner();
     renderControls();
   }
 }));

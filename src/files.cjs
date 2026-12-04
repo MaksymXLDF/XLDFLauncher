@@ -49,10 +49,11 @@ async function matches(file, item, signal) {
   try {
     const stat = await fs.stat(file);
     if (!stat.isFile() || (item.size !== undefined && stat.size !== item.size)) return false;
-    if (!item.sha256 && !item.sha1 && item.validateFile) return item.validateFile(file);
-    const hash = createHash(item.sha256 ? 'sha256' : 'sha1');
+    if (!item.sha512 && !item.sha256 && !item.sha1 && item.validateFile) return item.validateFile(file);
+    const algorithm = item.sha512 ? 'sha512' : item.sha256 ? 'sha256' : 'sha1';
+    const hash = createHash(algorithm);
     for await (const chunk of createReadStream(file, { signal })) hash.update(chunk);
-    return hash.digest('hex') === (item.sha256 || item.sha1);
+    return hash.digest(item.sha512 ? 'base64' : 'hex') === item[algorithm];
   } catch (error) {
     if (error.code === 'ENOENT') return false;
     throw error;
@@ -78,6 +79,10 @@ async function jsonRequest(url, options = {}) {
 async function download(item, file, signal, onDownload) {
   signal.throwIfAborted();
   if (await matches(file, item, signal)) return;
+  await transfer(item, file, signal, onDownload);
+}
+
+async function transfer(item, file, signal, onDownload) {
   await fs.mkdir(path.dirname(file), { recursive: true });
   signal.throwIfAborted();
   const temporary = file + '.' + randomUUID() + '.part';
@@ -92,11 +97,19 @@ async function download(item, file, signal, onDownload) {
       }
       const expectedBytes = item.size ?? 512 * 1024 * 1024;
       let received = 0;
+      let lastReport = 0;
       const limit = new Transform({
         transform(chunk, _encoding, callback) {
           received += chunk.length;
           if (received > expectedBytes) callback(new Error('download exceeds the expected size'));
-          else callback(null, chunk);
+          else {
+            const now = Date.now();
+            if (now - lastReport >= 100 || received === expectedBytes) {
+              item.onBytes?.(received, expectedBytes);
+              lastReport = now;
+            }
+            callback(null, chunk);
+          }
         }
       });
       await pipeline(Readable.fromWeb(response.body), limit, createWriteStream(temporary, { flags: 'wx' }), { signal: downloadSignal });
@@ -117,34 +130,34 @@ async function downloadGroup(items, onProgress, signal) {
   const jobs = [...new Map(items.map(item => [item.file, item])).values()];
   const local = new AbortController();
   const groupSignal = AbortSignal.any([signal, local.signal]);
-  const reportEvery = Math.max(1, Math.floor(jobs.length / 120));
-  let index = 0;
-  let finished = 0;
-  let hadDownloads = false;
-  const report = () => onProgress(finished, jobs.length, hadDownloads);
-  const startDownload = () => {
-    if (hadDownloads) return;
-    hadDownloads = true;
+  const missing = [];
+  async function runPhase(queue, phase, operation) {
+    const reportEvery = Math.max(1, Math.floor(queue.length / 120));
+    let index = 0;
+    let finished = 0;
+    const report = () => onProgress(finished, queue.length, phase, missing.length);
     report();
-  };
-  report();
-
-  const worker = async () => {
-    try {
-      while (index < jobs.length) {
-        groupSignal.throwIfAborted();
-        const job = jobs[index++];
-        await download(job, job.file, groupSignal, startDownload);
-        finished++;
-        if (finished % reportEvery === 0 || finished === jobs.length) report();
+    async function worker() {
+      try {
+        while (index < queue.length) {
+          groupSignal.throwIfAborted();
+          await operation(queue[index++]);
+          finished++;
+          if (finished % reportEvery === 0 || finished === queue.length) report();
+        }
+      } catch (error) {
+        local.abort(error);
+        throw error;
       }
-    } catch (error) {
-      local.abort(error);
-      throw error;
     }
-  };
-  await Promise.allSettled(Array.from({ length: Math.min(jobs.length, 10) }, worker));
-  groupSignal.throwIfAborted();
+    await Promise.allSettled(Array.from({ length: Math.min(queue.length, 10) }, worker));
+    groupSignal.throwIfAborted();
+  }
+
+  await runPhase(jobs, 'checking', async item => {
+    if (!await matches(item.file, item, groupSignal)) missing.push(item);
+  });
+  if (missing.length) await runPhase(missing, 'downloading', item => transfer(item, item.file, groupSignal));
 }
 
 async function unzipTo(file, destination, signal, excludes = []) {

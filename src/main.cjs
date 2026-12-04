@@ -9,11 +9,13 @@ const { readJson, writeAtomic, fileExists } = require('./files.cjs');
 const { ramLimit, settingValues, validNickname } = require('./settings.cjs');
 const { prepareGame, privateLogPath, runGame } = require('./minecraft.cjs');
 const { beginOptionsSync } = require('./minecraft-options.cjs');
+const { beginServerSync } = require('./minecraft-servers.cjs');
 const { versions, getVersion, createVersionFolders, createModsFolder, availableLoaders, loaderNames } = require('./versions.cjs');
 const { validClientId, signIn, renew, localProfile, LOGIN_URL } = require('./account.cjs');
 const { DISCORD_APP_ID, createPresence } = require('./presence.cjs');
 const { createUpdates } = require('./updates.cjs');
 const { configureSignedUpdates } = require('./signed-updater.cjs');
+const { startUpdateSession, announceUpdatedLauncher, cleanUpdateSession, activeUpdate, updateArgument } = require('./update-session.cjs');
 
 const INDEX = path.join(__dirname, 'ui', 'index.html');
 const MAX_RAM = ramLimit(os.totalmem());
@@ -34,6 +36,9 @@ let runtimeRoot;
 const selectedJava = new Set();
 let errorAtStartup = '';
 let updates;
+let closingForUpdate = false;
+const updateReadyId = updateArgument('update-ready');
+const updateRecoveryId = updateArgument('update-recovery');
 let updateStatus = { kind: 'disabled', text: 'Automatic updates are available in GitHub builds.' };
 
 const message = error => error?.message || 'An unknown error occurred.';
@@ -156,7 +161,7 @@ async function launch() {
     lastLog = (lastLog + text).slice(-100_000);
     send('log', { text });
   };
-  const optionsError = error => log(`[XLDF] Could not sync Minecraft settings: ${message(error)}\n`);
+  const syncError = (kind, error) => log(`[XLDF] Could not sync Minecraft ${kind}: ${message(error)}\n`);
   let prepared;
   let label = launchConfig.version;
   try {
@@ -177,7 +182,10 @@ async function launch() {
     signal.throwIfAborted();
     label += ' ' + loaderNames[prepared.loader];
     lastLogFile = prepared.logFile;
-    const saveOptions = await beginOptionsSync(launchConfig, prepared.game).catch(optionsError);
+    const [saveOptions, saveServers] = await Promise.all([
+      beginOptionsSync(launchConfig, prepared.game).catch(error => syncError('settings', error)),
+      beginServerSync(launchConfig, prepared.game).catch(error => syncError('servers', error))
+    ]);
     signal.throwIfAborted();
     const result = await runGame(prepared, profile.accessToken, () => {
       job.running = true;
@@ -185,7 +193,10 @@ async function launch() {
       showStatus('running', 'Minecraft is running', label, 100);
       if (launchConfig.hideOnLaunch) mainWindow?.hide();
     }, log);
-    if (saveOptions) await saveOptions().catch(optionsError);
+    await Promise.all([
+      saveOptions?.().catch(error => syncError('settings', error)),
+      saveServers?.().catch(error => syncError('servers', error))
+    ]);
     if (result.code !== 0) {
       const code = result.code ?? result.signal ?? '?';
       throw new Error(`Minecraft exited with code ${code}. Open Logs for details.`);
@@ -306,8 +317,13 @@ function createWindow() {
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', event => event.preventDefault());
   mainWindow.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.show();
+    if (updateReadyId) void announceUpdatedLauncher(app, updateReadyId).catch(console.error);
+    if (updateRecoveryId) void cleanUpdateSession(app, updateRecoveryId).catch(console.error);
+  });
   mainWindow.on('close', event => {
+    if (updates?.installing && !closingForUpdate) event.preventDefault();
     if (job?.running) {
       event.preventDefault();
       mainWindow.hide();
@@ -321,6 +337,11 @@ function createWindow() {
 }
 
 async function initialize() {
+  const active = await activeUpdate(app.getPath('userData'));
+  if (active && active.id !== updateReadyId && active.id !== updateRecoveryId) {
+    app.quit();
+    return;
+  }
   globalThis.fetch = net.fetch.bind(net);
   configFile = path.join(app.getPath('userData'), 'settings.json');
   accountFile = path.join(app.getPath('userData'), 'account.enc');
@@ -366,11 +387,15 @@ async function initialize() {
       }
     }
   }
-  if (app.isPackaged && process.platform === 'win32' && build.githubRepository) {
+  if (app.isPackaged && process.platform === 'win32' && build.githubRepository && !updateReadyId && !updateRecoveryId) {
     if (build.updatePublicKey) {
       const { autoUpdater } = require('electron-updater');
       configureSignedUpdates(autoUpdater, build.githubRepository, build.updatePublicKey);
-      updates = createUpdates(autoUpdater, () => !job && !login && Boolean(config.gameDir), showUpdate);
+      updates = createUpdates(autoUpdater, () => !job && !login, showUpdate, async release => {
+        await startUpdateSession(app, release);
+        closingForUpdate = true;
+        app.quit();
+      });
       showUpdate({ kind: 'checking', text: 'Checking for launcher updates…' });
     } else {
       showUpdate({ kind: 'disabled', text: 'Automatic updates require a build with a trusted update key.' });
@@ -381,10 +406,16 @@ async function initialize() {
   void updates?.check();
 }
 
-app.setAppUserModelId('com.xldf.launcher');
-if (!app.requestSingleInstanceLock()) {
+const updateWorkerId = updateArgument('update-worker');
+if (updateWorkerId && app.isPackaged && process.platform === 'win32') {
+  void require('./update-worker.cjs').runUpdateWorker(app, updateWorkerId).catch(error => {
+    dialog.showErrorBox('XLDF Launcher Update', message(error));
+    app.exit(1);
+  });
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  app.setAppUserModelId('com.xldf.launcher');
   app.on('second-instance', () => {
     if (mainWindow?.isMinimized()) mainWindow.restore();
     mainWindow?.show();

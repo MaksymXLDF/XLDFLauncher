@@ -159,3 +159,5 @@ dialog .form-footer { margin-top: 14px; }
 @media (prefers-reduced-motion: reduce) {
   #update-screen-progress:indeterminate::-webkit-progress-bar { animation: none; }
 }
+
+#open-previous-launcher { margin-top: 14px; }

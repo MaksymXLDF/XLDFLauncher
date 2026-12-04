@@ -3,7 +3,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { writeAtomic } = require('./files.cjs');
-const { versions, availableLoaders, gameFolder, versionFolder } = require('./versions.cjs');
+const { profileFiles } = require('./versions.cjs');
 const dataVersions = require('../version/data-versions.json');
 
 const MAX_FILE_SIZE = 512 * 1024;
@@ -62,6 +62,8 @@ function sharedPreferences(options) {
       const input = MODERN_INPUT.test(value) ? value
         : /^-?\d+$/.test(value) ? LEGACY_INPUTS.get(Number(value)) : undefined;
       if (input) shared.set(key, input);
+    } else if (key === 'onboardAccessibility' && value === 'false') {
+      shared.set(key, value);
     } else if (key === 'fancyGraphics' && /^(true|false)$/.test(value)) {
       shared.set('graphicsMode', value === 'true' ? '1' : '0');
     } else if (key === 'graphicsMode' && /^[012]$/.test(value)) {
@@ -91,7 +93,8 @@ function preferencesForVersion(shared, version, existing, existingPreferences) {
       if (input !== undefined) projected.set(targetKey, String(input));
     } else if (key === 'graphicsMode' && legacyGraphics) {
       projected.set('fancyGraphics', value === '0' ? 'false' : 'true');
-    } else if ((key === 'graphicsMode' && renamedGraphics) || (key === 'graphicsPreset' && !renamedGraphics)) {
+    } else if ((key === 'graphicsMode' && renamedGraphics) || (key === 'graphicsPreset' && !renamedGraphics)
+      || (key === 'onboardAccessibility' && version < dataVersions['1.19.4'])) {
       continue;
     } else {
       projected.set(key, value);
@@ -126,25 +129,28 @@ async function readFile(file) {
   return await regularFile(file) ? fs.readFile(file, 'utf8') : null;
 }
 
-async function latestPreferences(gameDir) {
-  const candidates = new Set();
-  for (const { id: version } of versions) {
-    const config = { gameDir, version };
-    const local = gameFolder(config);
-    candidates.add(path.join(local, 'options.txt'));
-    candidates.add(path.join(path.dirname(local), 'demo', 'options.txt'));
-    candidates.add(path.join(gameFolder({ ...config, profileMode: 'microsoft' }), 'options.txt'));
-    for (const loader of Object.keys(availableLoaders(version))) {
-      candidates.add(path.join(versionFolder(config, loader), 'options.txt'));
-    }
-  }
-  const files = await Promise.all([...candidates].map(async file => ({ file, time: (await regularFile(file))?.mtimeMs })));
+async function previousPreferences(gameDir, readOptions, checkWelcome) {
+  const files = await Promise.all(profileFiles(gameDir, 'options.txt').map(async file => ({
+    file, time: (await regularFile(file))?.mtimeMs
+  })));
+  let result = new Map();
   for (const record of files.filter(file => file.time !== undefined).sort((a, b) => b.time - a.time)) {
     const text = await readFile(record.file);
-    const shared = sharedPreferences(entries(text || ''));
-    if (shared.size) return shared;
+    const options = entries(text || '');
+    if (checkWelcome && options.get('onboardAccessibility') === 'false') {
+      result.set('onboardAccessibility', 'false');
+      checkWelcome = false;
+    }
+    if (readOptions) {
+      const shared = sharedPreferences(options);
+      if (shared.size) {
+        result = new Map([...shared, ...result]);
+        readOptions = false;
+      }
+    }
+    if (!readOptions && !checkWelcome) break;
   }
-  return new Map();
+  return result;
 }
 
 async function beginOptionsSync(config, game) {
@@ -168,8 +174,13 @@ async function beginOptionsSync(config, game) {
   })) return async () => {};
 
   const existing = entries(original || '');
-  const shared = state === null ? await latestPreferences(config.gameDir)
-    : sharedPreferences(new Map(Object.entries(state)));
+  const shared = sharedPreferences(new Map(Object.entries(state || {})));
+  const checkWelcome = !shared.has('onboardAccessibility') && dataVersions[config.version] >= dataVersions['1.19.4'];
+  if (state === null || checkWelcome) {
+    for (const [key, value] of await previousPreferences(config.gameDir, state === null, checkWelcome)) {
+      shared.set(key, value);
+    }
+  }
   let baseline = sharedPreferences(existing);
   const projected = preferencesForVersion(shared, dataVersions[config.version], existing, baseline);
   if (projected.size) {
@@ -182,7 +193,7 @@ async function beginOptionsSync(config, game) {
   return async () => {
     const text = await readFile(optionFile);
     if (text === null) return;
-    let changed = state === null;
+    let changed = state === null || (checkWelcome && shared.has('onboardAccessibility'));
     for (const [key, value] of sharedPreferences(entries(text))) {
       if (baseline.get(key) !== value || !shared.has(key)) {
         changed ||= shared.get(key) !== value;

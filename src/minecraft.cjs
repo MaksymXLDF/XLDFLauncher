@@ -135,9 +135,13 @@ async function prepareGame(config, profile, launcherVersion, report, signal, run
   const assets = path.join(cache, 'assets');
   const libraryRoot = path.join(cache, 'libraries');
   const versionDir = path.join(cache, 'versions', version.id);
-  const groupProgress = (label, start, end) => (done, total, downloading) => {
-    const title = downloading ? 'Downloading Minecraft Files' : 'Checking Cached Minecraft Files';
-    const percent = total ? start + (end - start) * done / total : end;
+  const groupProgress = (label, start, end) => (done, total, phase, missing) => {
+    const checking = phase === 'checking';
+    const title = checking ? 'Checking Minecraft Files' : 'Downloading Minecraft Files';
+    const boundary = start + (end - start) * 0.35;
+    let percent = checking ? start : boundary;
+    if (total) percent += (checking ? boundary - start : end - boundary) * done / total;
+    if (checking && done === total && !missing) percent = end;
     report(title, percent, `${label} · ${done} / ${total} files`);
   };
 

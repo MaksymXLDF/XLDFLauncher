@@ -11,7 +11,7 @@ function configureSignedUpdates(updater, repository, encodedKey) {
     async getLatestVersion() {
       const info = await super.getLatestVersion();
       const verified = verifyUpdate(repository, info, publicKey);
-      return { ...verified, tag: 'v' + verified.version };
+      return { ...verified, tag: 'v' + verified.version, xldfSignature: info.xldfSignature };
     }
   }
 
