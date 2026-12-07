@@ -4,12 +4,18 @@ const api = window.xldf;
 const el = id => document.getElementById(id);
 const RAM_FORMAT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const ramDisplay = mb => RAM_FORMAT.format(mb / 1024) + ' GB';
-const sectionNames = { home: 'Play', settings: 'Settings', account: 'Account', logs: 'Logs' };
+const sectionNames = { home: 'Play', skins: 'Skins', settings: 'Settings', account: 'Account', logs: 'Logs' };
 let data;
 let noticeTimer;
 let view = 'home';
 let optionWrites = Promise.resolve();
 let launchRequested = false;
+let savedSkins = [];
+let skinsLoaded = false;
+let selectedSkinId = '';
+let skinBack = false;
+let skinBusy = false;
+const selectedSkin = () => savedSkins.find(skin => skin.id === selectedSkinId);
 
 const currentVersion = () => data.versions.find(version => version.id === data.config.version);
 const usesLocalProfile = () => data.config.profileMode === 'local';
@@ -95,6 +101,12 @@ function displayPage(name) {
     else nav.removeAttribute('aria-current');
   }
   el('section-name').textContent = sectionNames[name];
+  if (name === 'skins' && !skinsLoaded && data && !skinBusy) {
+    void act(() => withSkinControls(async () => {
+      renderSkinLibrary(await api.listSkins());
+      skinsLoaded = true;
+    }), 'skin-message')();
+  }
   window.scrollTo(0, 0);
 }
 
@@ -180,14 +192,18 @@ function renderControls() {
   for (const id of ['version-select', 'nickname', 'loader-select', 'ram', 'browse-game', 'browse-java',
     'reset-java', 'custom-resolution', 'fullscreen', 'hide-on-launch', 'save-settings']) el(id).disabled = disabled;
   const authPending = ['pending', 'code'].includes(data.authStatus.kind);
-  el('play').disabled = disabled || authPending;
+  el('play').disabled = disabled || authPending || skinBusy;
+  const checking = data.updateStatus.kind === 'checking';
+  el('check-updates').disabled = ['disabled', 'checking', 'waiting', 'installing'].includes(data.updateStatus.kind);
+  el('check-updates').querySelector('span').textContent = checking ? 'Checking…' : 'Check for Updates';
   el('play').querySelector('span').textContent = data.status.kind === 'running' ? 'In Game'
     : gameActive() ? 'Launching…' : 'Play';
-  el('sign-in').disabled = disabled || !data.accountEnabled;
-  el('sign-out').disabled = disabled || authPending;
+  el('sign-in').disabled = disabled || skinBusy || !data.accountEnabled;
+  el('sign-out').disabled = disabled || skinBusy || authPending;
   el('use-account').disabled = disabled || authPending || !usesLocalProfile();
   el('use-local').disabled = disabled || authPending || usesLocalProfile();
   renderResolution();
+  renderSkinControls();
 }
 
 function renderAuth(auth) {
@@ -215,6 +231,92 @@ function renderAuth(auth) {
   if (auth.kind === 'success') formMessage('account-message', 'Signed in. Select Use this profile to play.');
   renderUpdateBanner();
   renderControls();
+}
+
+function renderSkinControls() {
+  const skin = selectedSkin();
+  const installing = data.updateStatus.kind === 'installing';
+  const busy = skinBusy || installing;
+  const signedIn = Boolean(data.accountName);
+  const loginPending = ['pending', 'code'].includes(data.authStatus.kind);
+  el('import-skin').disabled = busy || !skinsLoaded;
+  el('remove-skin').disabled = busy || !skin;
+  el('remove-skin').hidden = !skin;
+  el('skin-model').disabled = busy || !skin || skin.height === 32;
+  el('turn-skin').disabled = busy || !skin;
+  el('apply-skin').disabled = busy || !skin || (signedIn && (gameActive() || loginPending));
+  el('apply-skin').textContent = signedIn ? 'Apply to Minecraft Profile' : 'Save and Open Minecraft.net';
+  el('skin-account-hint').textContent = signedIn
+    ? 'Apply this skin to ' + data.accountName + ' for online play.'
+    : 'Sign in on Minecraft.net with a Java Edition account to upload your skin.';
+}
+
+function renderSkinPreview() {
+  const skin = selectedSkin();
+  const canvas = el('skin-preview');
+  const back = skinBack;
+  el('skin-name').textContent = skin?.name || 'Select a skin';
+  el('skin-model').value = skin?.model || 'classic';
+  el('turn-skin').setAttribute('aria-pressed', String(back));
+  el('turn-skin').title = back ? 'Show the front' : 'Show the back';
+  el('turn-skin').querySelector('span').textContent = back ? 'Back' : 'Front';
+  if (!skin) drawSkin(canvas);
+  else {
+    loadSkinImage(skin).then(image => {
+      if (selectedSkin() === skin && skinBack === back) drawSkin(canvas, skin, image, back);
+    }).catch(() => { if (selectedSkin() === skin) drawSkin(canvas); });
+  }
+  for (const card of el('skin-gallery').children) {
+    card.setAttribute('aria-pressed', String(card.dataset.skinId === selectedSkinId));
+  }
+  renderSkinControls();
+}
+
+function selectSkin(id) {
+  if (skinBusy || data.updateStatus.kind === 'installing') return;
+  selectedSkinId = id;
+  skinBack = false;
+  formMessage('skin-message', '');
+  renderSkinPreview();
+}
+
+function renderSkinLibrary(skins, selection = selectedSkinId) {
+  savedSkins = skins;
+  selectedSkinId = skins.some(skin => skin.id === selection) ? selection : (skins[0]?.id || '');
+  const cards = skins.map(skin => {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'skin-card';
+    card.dataset.skinId = skin.id;
+    card.title = skin.name;
+    const canvas = document.createElement('canvas');
+    canvas.width = 20;
+    canvas.height = 32;
+    canvas.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.textContent = skin.name;
+    card.append(canvas, label);
+    card.addEventListener('click', () => selectSkin(skin.id));
+    loadSkinImage(skin).then(image => drawSkin(canvas, skin, image)).catch(() => drawSkin(canvas));
+    return card;
+  });
+  el('skin-gallery').replaceChildren(...cards);
+  el('skin-gallery').hidden = !skins.length;
+  el('skin-empty').hidden = Boolean(skins.length);
+  renderSkinPreview();
+}
+
+async function withSkinControls(action) {
+  if (skinBusy) return;
+  skinBusy = true;
+  formMessage('skin-message', '');
+  renderControls();
+  try {
+    await action();
+  } finally {
+    skinBusy = false;
+    renderControls();
+  }
 }
 
 function renderLog(update) {
@@ -258,6 +360,7 @@ async function ready() {
   renderStatus(data.status);
   renderAuth(data.authStatus);
   renderUpdate(data.updateStatus);
+  renderSkinPreview();
   if (data.lastLog) el('log-output').textContent = data.lastLog;
   if (data.errorAtStartup) showNotice(data.errorAtStartup);
   if (!data.config.gameDir) {
@@ -267,7 +370,7 @@ async function ready() {
 }
 
 for (const button of document.querySelectorAll('[data-page]')) {
-  button.addEventListener('click', () => displayPage(button.dataset.page));
+  button.addEventListener('click', () => { if (data) displayPage(button.dataset.page); });
 }
 el('setup').addEventListener('cancel', event => event.preventDefault());
 el('browse-setup').addEventListener('click', act(() => browseFolder('setup-dir'), 'setup-message'));
@@ -283,6 +386,44 @@ el('finish-setup').addEventListener('click', act(async () => {
     el('finish-setup').disabled = false;
   }
 }, 'setup-message'));
+el('check-updates').addEventListener('click', act(() => api.checkUpdates()));
+const skinAction = action => act(() => withSkinControls(action), 'skin-message');
+el('import-skin').addEventListener('click', skinAction(async () => {
+  const skins = await api.importSkin();
+  if (skins) {
+    skinBack = false;
+    renderSkinLibrary(skins, skins[0].id);
+    el('skin-gallery').scrollTop = 0;
+  }
+}));
+el('skin-model').addEventListener('change', skinAction(async () => {
+  try {
+    renderSkinLibrary(await api.setSkinModel(selectedSkinId, el('skin-model').value));
+  } catch (error) {
+    renderSkinPreview();
+    throw error;
+  }
+}));
+el('turn-skin').addEventListener('click', () => {
+  skinBack = !skinBack;
+  renderSkinPreview();
+});
+el('remove-skin').addEventListener('click', skinAction(async () => {
+  const skins = await api.removeSkin(selectedSkinId);
+  skinBack = false;
+  renderSkinLibrary(skins);
+  el('import-skin').focus();
+}));
+el('apply-skin').addEventListener('click', skinAction(async () => {
+  if (data.accountName) {
+    formMessage('skin-message', 'Applying your skin…');
+    await api.applySkin(selectedSkinId);
+    formMessage('skin-message', 'Skin applied. Use your Microsoft profile when you next launch Minecraft.');
+  } else if (await api.applySkinOnWebsite(selectedSkinId)) {
+    const model = selectedSkin().model === 'slim' ? 'Slim' : 'Classic';
+    formMessage('skin-message', 'Upload the saved PNG on Minecraft.net and choose the ' + model + ' model.');
+  }
+}));
 el('ram').addEventListener('input', () => { el('ram-value').textContent = ramDisplay(Number(el('ram').value)); });
 el('custom-resolution').addEventListener('change', renderResolution);
 el('fullscreen').addEventListener('change', renderResolution);

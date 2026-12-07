@@ -2,6 +2,7 @@
 
 function createUpdates(updater, canInstall, publish, openUpdater) {
   let pending;
+  let checking;
   let installing = false;
   let task;
   updater.autoDownload = false;
@@ -27,19 +28,27 @@ function createUpdates(updater, canInstall, publish, openUpdater) {
     return task;
   }
 
-  updater.on('checking-for-update', () => publish({ kind: 'checking', text: 'Checking for launcher updates…' }));
-  updater.on('update-not-available', () => publish({ kind: 'current', text: 'XLDF Launcher is up to date.' }));
   updater.on('error', () => {}); // checkForUpdates also rejects on this event.
 
-  async function check() {
-    try {
-      const result = await updater.checkForUpdates();
-      if (!result?.isUpdateAvailable) return;
-      pending = result.updateInfo;
-      await tryInstall();
-    } catch {
-      publish({ kind: 'error', text: 'Could not check for launcher updates. Try again on the next launch.' });
-    }
+  function check() {
+    if (checking) return checking;
+    if (pending || installing) return tryInstall();
+    checking = Promise.resolve().then(async () => {
+      publish({ kind: 'checking', text: 'Checking for launcher updates…' });
+      try {
+        const result = await updater.checkForUpdates();
+        if (!result) throw new Error('Update check unavailable');
+        if (!result.isUpdateAvailable) {
+          publish({ kind: 'current', text: 'XLDF Launcher is up to date.' });
+          return;
+        }
+        pending = result.updateInfo;
+        await tryInstall();
+      } catch {
+        publish({ kind: 'error', text: 'Could not check for launcher updates. Try again.' });
+      }
+    }).finally(() => { checking = undefined; });
+    return checking;
   }
 
   return { check, tryInstall, get installing() { return installing; } };

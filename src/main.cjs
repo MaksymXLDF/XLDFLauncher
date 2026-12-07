@@ -14,6 +14,7 @@ const { versions, getVersion, createVersionFolders, createModsFolder, availableL
 const { validClientId, signIn, renew, localProfile, LOGIN_URL } = require('./account.cjs');
 const { DISCORD_APP_ID, createPresence } = require('./presence.cjs');
 const { createUpdates } = require('./updates.cjs');
+const { createSkinLibrary, uploadSkin } = require('./skins.cjs');
 const { configureSignedUpdates } = require('./signed-updater.cjs');
 const { startUpdateSession, announceUpdatedLauncher, cleanUpdateSession, activeUpdate, updateArgument } = require('./update-session.cjs');
 
@@ -27,6 +28,9 @@ let clientId = '';
 let configFile;
 let accountFile;
 let login;
+let signingOut = false;
+let skinLibrary;
+let skinOperation = false;
 let job;
 let status = { kind: 'idle', title: 'Ready to Play', detail: '', percent: 0 };
 let authStatus = { kind: 'idle' };
@@ -39,6 +43,7 @@ let updates;
 let closingForUpdate = false;
 const updateReadyId = updateArgument('update-ready');
 const updateRecoveryId = updateArgument('update-recovery');
+let finishingPreviousUpdate = Boolean(updateReadyId || updateRecoveryId);
 let updateStatus = { kind: 'disabled', text: 'Automatic updates are available in GitHub builds.' };
 
 const message = error => error?.message || 'An unknown error occurred.';
@@ -102,7 +107,7 @@ async function storeAccount(profile) {
 }
 
 async function beginLogin() {
-  if (job || updates?.installing) throw new Error('Finish the current operation first.');
+  if (job || skinOperation || signingOut || updates?.installing) throw new Error('Finish the current operation first.');
   if (!clientId) throw new Error('Set a Microsoft client ID to enable sign-in.');
   if (login) return;
   const controller = new AbortController();
@@ -149,7 +154,7 @@ async function saveSettings(update) {
 }
 
 async function launch() {
-  if (job || updates?.installing || login) return;
+  if (job || updates?.installing || login || skinOperation || signingOut) return;
   if (!config.gameDir) throw new Error('Choose a Minecraft folder first.');
   const launchConfig = { ...config };
   const controller = new AbortController();
@@ -214,9 +219,64 @@ async function launch() {
   }
 }
 
+async function withSkinOperation(action) {
+  if (skinOperation || updates?.installing) throw new Error('Finish the current operation first.');
+  skinOperation = true;
+  try {
+    return await action();
+  } finally {
+    skinOperation = false;
+    updates?.tryInstall();
+  }
+}
+
+function importSkin() {
+  return withSkinOperation(async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Import a Minecraft skin', properties: ['openFile'],
+      filters: [{ name: 'PNG skin', extensions: ['png'] }]
+    });
+    if (result.canceled) return null;
+    return skinLibrary.importSkin(result.filePaths[0]);
+  });
+}
+
+function applySkin(id) {
+  if (job || login || signingOut) throw new Error('Finish the current operation first.');
+  if (!clientId || !account) throw new Error('Sign in with your Minecraft Java Edition account first.');
+  return withSkinOperation(async () => {
+    const skin = await skinLibrary.get(id);
+    const profile = await renew(clientId, account, AbortSignal.timeout(60_000));
+    if (profile !== account) await storeAccount(profile);
+    await uploadSkin(skin, profile.accessToken);
+  });
+}
+
+function applySkinOnWebsite(id) {
+  return withSkinOperation(async () => {
+    const skin = await skinLibrary.get(id);
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: 'Save the PNG for Minecraft.net',
+      defaultPath: skin.name.replace(/[<>:"/\\|?*]/g, '_') + '.png',
+      filters: [{ name: 'PNG skin', extensions: ['png'] }]
+    });
+    if (result.canceled) return false;
+    await writeAtomic(result.filePath, Buffer.from(skin.png, 'base64'));
+    await shell.openExternal('https://www.minecraft.net/en-us/msaprofile/mygames/editskin');
+    return true;
+  });
+}
+
 function registerHandlers() {
   const actions = {
     state: snapshot,
+    checkUpdates: () => updates?.check(),
+    listSkins: () => skinLibrary.list(),
+    importSkin,
+    setSkinModel: (id, model) => withSkinOperation(() => skinLibrary.setModel(id, model)),
+    removeSkin: id => withSkinOperation(() => skinLibrary.remove(id)),
+    applySkin,
+    applySkinOnWebsite,
     chooseGameDir: async () => {
       if (job || updates?.installing) throw new Error('Finish the current operation first.');
       const result = await dialog.showOpenDialog(mainWindow, {
@@ -274,12 +334,20 @@ function registerHandlers() {
     signIn: beginLogin,
     cancelSignIn: () => login?.abort(),
     signOut: async () => {
-      if (job || login || updates?.installing) throw new Error('Finish the current operation first.');
-      await persist({ ...config, profileMode: 'local' });
-      await fs.rm(accountFile, { force: true });
-      account = null;
-      showAuth({ kind: 'idle', accountName: '' });
-      return snapshot();
+      if (job || login || skinOperation || signingOut || updates?.installing) {
+        throw new Error('Finish the current operation first.');
+      }
+      signingOut = true;
+      try {
+        await persist({ ...config, profileMode: 'local' });
+        await fs.rm(accountFile, { force: true });
+        account = null;
+        showAuth({ kind: 'idle', accountName: '' });
+        return snapshot();
+      } finally {
+        signingOut = false;
+        updates?.tryInstall();
+      }
     },
     openLogin: () => {
       if (authStatus.kind === 'code') return shell.openExternal(LOGIN_URL);
@@ -319,11 +387,15 @@ function createWindow() {
   mainWindow.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
-    if (updateReadyId) void announceUpdatedLauncher(app, updateReadyId).catch(console.error);
-    if (updateRecoveryId) void cleanUpdateSession(app, updateRecoveryId).catch(console.error);
+    const previousUpdate = updateReadyId ? announceUpdatedLauncher(app, updateReadyId)
+      : updateRecoveryId ? cleanUpdateSession(app, updateRecoveryId) : null;
+    void previousUpdate?.catch(console.error).finally(() => {
+      finishingPreviousUpdate = false;
+      updates?.tryInstall();
+    });
   });
   mainWindow.on('close', event => {
-    if (updates?.installing && !closingForUpdate) event.preventDefault();
+    if (skinOperation || signingOut || (updates?.installing && !closingForUpdate)) event.preventDefault();
     if (job?.running) {
       event.preventDefault();
       mainWindow.hide();
@@ -345,6 +417,7 @@ async function initialize() {
   globalThis.fetch = net.fetch.bind(net);
   configFile = path.join(app.getPath('userData'), 'settings.json');
   accountFile = path.join(app.getPath('userData'), 'account.enc');
+  skinLibrary = createSkinLibrary(app.getPath('userData'), png => nativeImage.createFromBuffer(png).toPNG());
   runtimeRoot = path.join(app.getPath('userData'), 'minecraft-runtime');
   await fs.mkdir(runtimeRoot, { recursive: true });
   if (!(await fs.lstat(runtimeRoot)).isDirectory()) throw new Error('The runtime cache folder is invalid.');
@@ -387,23 +460,24 @@ async function initialize() {
       }
     }
   }
-  if (app.isPackaged && process.platform === 'win32' && build.githubRepository && !updateReadyId && !updateRecoveryId) {
+  if (app.isPackaged && process.platform === 'win32' && build.githubRepository) {
     if (build.updatePublicKey) {
       const { autoUpdater } = require('electron-updater');
       configureSignedUpdates(autoUpdater, build.githubRepository, build.updatePublicKey);
-      updates = createUpdates(autoUpdater, () => !job && !login, showUpdate, async release => {
+      const canUpdate = () => !job && !login && !skinOperation && !signingOut && !finishingPreviousUpdate;
+      updates = createUpdates(autoUpdater, canUpdate, showUpdate, async release => {
         await startUpdateSession(app, release);
         closingForUpdate = true;
         app.quit();
       });
-      showUpdate({ kind: 'checking', text: 'Checking for launcher updates…' });
+      showUpdate({ kind: 'idle', text: 'Check for new versions of XLDF Launcher.' });
     } else {
       showUpdate({ kind: 'disabled', text: 'Automatic updates require a build with a trusted update key.' });
     }
   }
   registerHandlers();
   createWindow();
-  void updates?.check();
+  if (!updateReadyId && !updateRecoveryId) void updates?.check();
 }
 
 const updateWorkerId = updateArgument('update-worker');

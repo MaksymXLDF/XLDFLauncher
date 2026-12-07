@@ -10,6 +10,13 @@ const subscribe = (name, listener) => {
 
 contextBridge.exposeInMainWorld('xldf', {
   state: () => invoke('state'),
+  checkUpdates: () => invoke('checkUpdates'),
+  listSkins: () => invoke('listSkins'),
+  importSkin: () => invoke('importSkin'),
+  setSkinModel: (id, model) => invoke('setSkinModel', id, model),
+  removeSkin: id => invoke('removeSkin', id),
+  applySkin: id => invoke('applySkin', id),
+  applySkinOnWebsite: id => invoke('applySkinOnWebsite', id),
   chooseGameDir: () => invoke('chooseGameDir'),
   chooseJava: () => invoke('chooseJava'),
   save: settings => invoke('save', settings),

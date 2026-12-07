@@ -93,3 +93,28 @@ test('launcher waits for the game before handing a verified update to the separa
   assert.deepEqual(installs, [{ version: '1.3.8' }]);
   assert.equal(controller.installing, true);
 });
+
+test('manual update checks join an in-flight check and can retry after a connection failure', async () => {
+  const updater = new EventEmitter();
+  let checks = 0;
+  let complete;
+  updater.checkForUpdates = () => {
+    checks++;
+    return new Promise((resolve, reject) => { complete = { resolve, reject }; });
+  };
+  const states = [];
+  const controller = createUpdates(updater, () => true, update => states.push(update.kind), () => {
+    assert.fail('No update was found');
+  });
+  const automatic = controller.check();
+  assert.equal(controller.check(), automatic);
+  await Promise.resolve();
+  complete.reject(new Error('Offline'));
+  await automatic;
+  const manual = controller.check();
+  await Promise.resolve();
+  complete.resolve({ isUpdateAvailable: false });
+  await manual;
+  assert.equal(checks, 2);
+  assert.deepEqual(states, ['checking', 'error', 'checking', 'current']);
+});

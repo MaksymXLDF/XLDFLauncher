@@ -8,6 +8,7 @@
   <title>XLDF Launcher</title>
   <link rel="icon" href="icon.png">
   <link rel="stylesheet" href="styles.css">
+  <script src="skin-preview.js" defer></script>
   <script src="renderer.js" defer></script>
 </head>
 <body>
@@ -20,6 +21,9 @@
     <symbol id="chip" viewBox="0 0 24 24"><rect x="5" y="6" width="14" height="12" rx="2"/><path d="M9 10v4m3-4v4m3-4v4m-8-8V3m5 3V3m5 3V3M7 18v3m5-3v3m5-3v3M5 9H2m3 6H2m17-6h3m-3 6h3"/></symbol>
     <symbol id="play-icon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="skin-icon" viewBox="0 0 24 24"><path d="m8 4-5 3 2 5 3-1v9h8v-9l3 1 2-5-5-3a4 4 0 0 1-8 0z"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 5v5h-5M20 10a8 8 0 1 0-.6 6"/></symbol>
     <symbol id="cube" viewBox="0 0 24 24"><path d="m12 3 8.5 4.6v8.8L12 21l-8.5-4.6V7.6L12 3zm0 9.3v8.5M3.8 7.8l8.2 4.5 8.2-4.5"/></symbol>
   </svg>
 
@@ -31,13 +35,14 @@
       </div>
       <nav aria-label="Launcher sections">
         <button class="nav-item current" data-page="home" aria-current="page"><svg><use href="#gamepad"/></svg>Play</button>
+        <button class="nav-item" data-page="skins"><svg><use href="#skin-icon"/></svg>Skins</button>
         <button class="nav-item" data-page="settings"><svg><use href="#settings-icon"/></svg>Settings</button>
         <button class="nav-item" data-page="account"><svg><use href="#person"/></svg>Account</button>
         <button class="nav-item" data-page="logs"><svg><use href="#terminal"/></svg>Logs</button>
       </nav>
       <div class="sidebar-footer">
         <button class="nav-item" id="open-folder"><svg><use href="#folder"/></svg>Minecraft Folder</button>
-        <small>XLDF Launcher <span id="build-number">1.3.7</span></small>
+        <small>XLDF Launcher <span id="build-number">1.3.8</span></small>
       </div>
     </aside>
 
@@ -102,6 +107,45 @@
           </div>
         </section>
 
+        <section class="page" id="skins" hidden>
+          <div class="page-title"><h1>Skins</h1></div>
+          <div class="skins-layout">
+            <section class="skin-preview-panel" aria-label="Skin preview">
+              <div class="skin-stage">
+                <canvas id="skin-preview" width="20" height="32" role="img" aria-label="Minecraft skin preview"></canvas>
+                <button type="button" id="turn-skin" class="secondary" aria-pressed="false" title="Show the back" disabled>
+                  <svg aria-hidden="true"><use href="#refresh"/></svg><span>Front</span>
+                </button>
+              </div>
+              <div class="skin-controls">
+                <h2 id="skin-name">Select a skin</h2>
+                <label for="skin-model">Model</label>
+                <select id="skin-model" disabled>
+                  <option value="classic">Classic</option>
+                  <option value="slim">Slim</option>
+                </select>
+                <button type="button" id="apply-skin" class="primary" disabled>Apply Skin</button>
+                <p id="skin-account-hint" class="skin-hint"></p>
+                <p id="skin-message" class="form-message" role="status"></p>
+              </div>
+            </section>
+            <section class="skin-library-panel" aria-labelledby="skin-library-name">
+              <div class="setting-heading skin-library-heading">
+                <h2 id="skin-library-name">My Skins</h2>
+                <button type="button" id="import-skin" class="secondary" disabled>
+                  <svg aria-hidden="true"><use href="#plus"/></svg> Import PNG
+                </button>
+              </div>
+              <div id="skin-gallery" class="skin-gallery" role="group" aria-labelledby="skin-library-name"></div>
+              <div class="skin-empty" id="skin-empty">
+                <svg aria-hidden="true"><use href="#skin-icon"/></svg>
+                <p>Import a 64 × 64 or 64 × 32 skin PNG to get started.</p>
+              </div>
+              <button type="button" id="remove-skin" class="secondary" hidden>Remove Selected Skin</button>
+            </section>
+          </div>
+        </section>
+
         <section class="page" id="settings" hidden>
           <div class="page-title"><h1>Settings</h1><p>Minecraft launch settings</p></div>
           <form id="settings-form">
@@ -137,8 +181,12 @@
               <label class="toggle-row"><span>Hide launcher while playing</span><input id="hide-on-launch" type="checkbox"></label>
             </div>
             <div class="settings-card">
-              <h2>Launcher Updates</h2>
-              <p id="update-settings-text"></p>
+              <div class="setting-heading updates-heading">
+                <div><h2>Launcher Updates</h2><p id="update-settings-text" role="status"></p></div>
+                <button type="button" class="secondary" id="check-updates" disabled>
+                  <svg aria-hidden="true"><use href="#refresh"/></svg><span>Check for Updates</span>
+                </button>
+              </div>
             </div>
             <div class="form-footer">
               <button type="submit" class="primary" id="save-settings">Save</button>

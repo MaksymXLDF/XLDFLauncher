@@ -1,1 +1,1 @@
-# XLDF Launcher 1.3.7
+# XLDF Launcher 1.3.8
