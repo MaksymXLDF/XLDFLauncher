@@ -1,0 +1,27 @@
+:root { color-scheme: dark; font: 600 17px system-ui, sans-serif; color: #f8f2ff; background: #1c123c; }
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+.startup {
+  min-height: 100vh;
+  display: flex;
+  align-items: flex-end;
+  background:
+    linear-gradient(180deg, transparent 50%, rgba(21, 12, 45, .12) 64%, rgba(16, 9, 34, .96) 100%),
+    #1c123c url('startup.webp') center / cover no-repeat;
+}
+.progress-panel { width: 100%; padding: 0 clamp(22px, 5vw, 54px) clamp(22px, 6vh, 38px); }
+.progress-label { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }
+#startup-percent { color: #efe0ff; font-variant-numeric: tabular-nums; font-size: 14px; }
+progress {
+  display: block;
+  width: 100%;
+  height: 11px;
+  appearance: none;
+  overflow: hidden;
+  border: 1px solid #c59af46b;
+  border-radius: 99px;
+  background: #170d32a6;
+}
+progress::-webkit-progress-bar { background: #170d32a6; }
+progress::-webkit-progress-value { border-radius: 99px; background: linear-gradient(90deg, #8d59f5, #deb2ff); }
+@media (max-width: 500px) { :root { font-size: 14px; } }

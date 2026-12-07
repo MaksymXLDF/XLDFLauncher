@@ -30,13 +30,13 @@ function createUpdates(updater, canInstall, publish, openUpdater) {
 
   updater.on('error', () => {}); // checkForUpdates also rejects on this event.
 
-  function check() {
+  function check(lookup = () => updater.checkForUpdates()) {
     if (checking) return checking;
     if (pending || installing) return tryInstall();
     checking = Promise.resolve().then(async () => {
       publish({ kind: 'checking', text: 'Checking for launcher updates…' });
       try {
-        const result = await updater.checkForUpdates();
+        const result = await lookup();
         if (!result) throw new Error('Update check unavailable');
         if (!result.isUpdateAvailable) {
           publish({ kind: 'current', text: 'XLDF Launcher is up to date.' });

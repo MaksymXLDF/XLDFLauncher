@@ -83,7 +83,7 @@ async function download(item, file, signal, onDownload) {
 }
 
 async function fetchDownload(item, signal) {
-  const options = { signal, redirect: item.redirect, headers: item.headers };
+  const options = { signal, redirect: item.redirect };
   if (!item.allowRedirect) return fetch(item.url, options);
   let url = item.url;
   for (let hop = 0; hop < 5; hop++) {
@@ -111,7 +111,7 @@ async function transfer(item, file, signal, onDownload) {
         await response.body?.cancel();
         throw new Error(`HTTP ${response.status}`);
       }
-      const expectedBytes = item.size ?? 512 * 1024 * 1024;
+      const expectedBytes = item.size ?? item.maximumSize ?? 512 * 1024 * 1024;
       let received = 0;
       let lastReport = 0;
       const limit = new Transform({

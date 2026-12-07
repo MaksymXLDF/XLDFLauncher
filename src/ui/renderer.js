@@ -16,8 +16,6 @@ let skinsLoaded = false;
 let selectedSkinId = '';
 let previewedSkinId = '';
 let skinBusy = false;
-let activeOptifine;
-let optifineRequest = 0;
 const selectedSkin = () => savedSkins.find(skin => skin.id === selectedSkinId);
 
 const currentVersion = () => data.versions.find(version => version.id === data.config.version);
@@ -60,6 +58,7 @@ function saveLaunchOptions() {
     data.config = await api.saveOptions(update);
     renderHome();
     renderSettings();
+    renderControls();
   });
   optionWrites = task.catch(() => {});
   return task;
@@ -175,32 +174,6 @@ function renderModsLabel() {
   el('mods-folder-title').textContent = optifine ? 'Open Shaders Folder' : 'Mods Folder';
   el('mods-version').textContent = vanilla ? 'Choose a mod loader'
     : (optifine ? 'shaderpacks' : data.loaderNames[loader]) + ' · ' + game;
-  el('optifine-tools').hidden = !optifine;
-  if (optifine && (activeOptifine?.game !== game || activeOptifine?.folder !== data.config.gameDir)) {
-    refreshOptifine(game);
-  }
-}
-
-function describeOptifine(info) {
-  el('optifine-note').textContent = info.installed ? 'OptiFine is ready for Minecraft ' + info.game + '.'
-    : 'Download and import ' + (info.file || 'the matching official installer JAR') + '.';
-}
-
-function refreshOptifine(game) {
-  const request = ++optifineRequest;
-  const folder = data.config.gameDir;
-  activeOptifine = { game, folder, installed: false };
-  el('optifine-note').textContent = 'Checking the OptiFine installer…';
-  renderControls();
-  void api.optifineDetails(game).then(info => {
-    if (request !== optifineRequest) return;
-    activeOptifine = { game, folder, ...info };
-    describeOptifine(activeOptifine);
-    renderControls();
-  }).catch(error => {
-    if (request !== optifineRequest) return;
-    el('optifine-note').textContent = String(error.message || error);
-  });
 }
 
 function renderStatus(status) {
@@ -226,10 +199,9 @@ function renderControls() {
   for (const id of ['version-select', 'nickname', 'loader-select', 'ram', 'browse-game', 'browse-java',
     'reset-java', 'custom-resolution', 'fullscreen', 'hide-on-launch', 'save-settings']) el(id).disabled = disabled;
   const authPending = ['pending', 'code'].includes(data.authStatus.kind);
-  const optifineMissing = el('loader-select').value === 'optifine' && !activeOptifine?.installed;
-  el('play').disabled = disabled || authPending || skinBusy || optifineMissing;
-  el('get-optifine').disabled = disabled;
-  el('import-optifine').disabled = disabled;
+  const selected = data.versions.find(version => version.id === el('version-select').value);
+  const validProfile = selected && supportsLoader(selected, el('loader-select').value);
+  el('play').disabled = disabled || authPending || skinBusy || !data.config.gameDir || !validProfile;
   const checking = data.updateStatus.kind === 'checking';
   el('open-update-log').hidden = !data.updateStatus.hasLog;
   el('check-updates').disabled = ['disabled', 'checking', 'waiting', 'installing'].includes(data.updateStatus.kind);
@@ -385,7 +357,7 @@ async function useProfile(profileMode) {
 
 async function ready() {
   data = await api.state();
-  modBrowser.init(data.loaderNames, data.curseForgeConnected);
+  modBrowser.init(data.loaderNames);
   for (const [id, label] of Object.entries(data.loaderNames)) {
     const option = new Option(label, id);
     option.disabled = !data.versions.some(version => supportsLoader(version, id));
@@ -422,6 +394,7 @@ el('finish-setup').addEventListener('click', act(async () => {
     renderSettings();
     renderHome();
     renderUpdateBanner();
+    renderControls();
   } finally {
     el('finish-setup').disabled = false;
   }
@@ -485,11 +458,13 @@ el('settings-form').addEventListener('submit', act(async () => {
   });
   renderSettings();
   renderHome();
+  renderControls();
   formMessage('settings-message', 'Settings saved');
 }, 'settings-message'));
 el('launch-options').addEventListener('submit', act(saveLaunchOptions));
 el('version-select').addEventListener('change', act(async () => {
   renderModsLabel();
+  renderControls();
   await saveLaunchOptions();
 }));
 el('loader-select').addEventListener('change', act(async () => {
@@ -500,6 +475,7 @@ el('loader-select').addEventListener('change', act(async () => {
     selected.value = data.versions.find(version => supportsLoader(version, loader)).id;
   }
   renderModsLabel();
+  renderControls();
   await saveLaunchOptions();
 }));
 el('nickname').addEventListener('change', act(async () => {
@@ -526,12 +502,6 @@ el('open-folder').addEventListener('click', act(() => api.showFolder('game')));
 el('open-mods').addEventListener('click', act(() => {
   const loader = el('loader-select').value;
   return api.showFolder(loader === 'optifine' ? 'shaderpacks' : 'mods', el('version-select').value, loader);
-}));
-el('get-optifine').addEventListener('click', act(() => api.openOptifineDownload(el('version-select').value)));
-el('import-optifine').addEventListener('click', act(async () => {
-  const game = el('version-select').value;
-  const result = await api.importOptifine(game);
-  if (result) refreshOptifine(game);
 }));
 el('open-log').addEventListener('click', act(() => api.showFolder('log')));
 el('sign-in').addEventListener('click', act(() => api.signIn(), 'account-message'));

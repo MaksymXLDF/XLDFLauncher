@@ -1,11 +1,11 @@
 {
   "name": "xldf-launcher",
   "productName": "XLDF Launcher",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "description": "Desktop launcher for official Minecraft Java Edition releases 1.12–26.3.",
   "author": "XLDF",
   "private": true,
-  "main": "src/main.cjs",
+  "main": "src/entry.cjs",
   "scripts": {
     "start": "electron .",
     "test": "node --test",

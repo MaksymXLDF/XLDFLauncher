@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const { COPYFILE_EXCL, createReadStream } = require('node:fs');
 const { createHash } = require('node:crypto');
 const path = require('node:path');
-const { trustedAsset } = require('./mod-providers.cjs');
+const { trustedAsset } = require('./modrinth.cjs');
 const { childPath, download, fileExists } = require('./files.cjs');
 const { versions, availableLoaders, loaderNames, supportsMods, versionFolder, createModsFolder } = require('./versions.cjs');
 
@@ -35,7 +35,7 @@ async function installedTargets(config, runtimeRoot) {
   return byLoader.flat();
 }
 
-async function resolveMods(providers, source, project, game, loader, signal) {
+async function resolveMods(catalog, project, game, loader, signal) {
   const resolved = new Map();
   const ordered = [];
 
@@ -48,7 +48,7 @@ async function resolveMods(providers, source, project, game, loader, signal) {
       return;
     }
     if (!ref.project && !ref.version) throw new Error('A required dependency has no installable project: ' + (ref.filename || 'unknown'));
-    const file = await providers.closest(source, ref, game, loader, signal);
+    const file = await catalog.closest(ref, game, loader, signal);
     if (!file) throw new Error(depth ? 'A required dependency is unavailable for this Minecraft version and loader.' : UNAVAILABLE);
     const duplicate = resolved.get(file.project);
     if (duplicate) {
@@ -89,7 +89,7 @@ async function savedMods(folder) {
   return { byName, bySize };
 }
 
-async function installMods(config, files, loader, signal, report, curseKey) {
+async function installMods(config, files, loader, signal, report) {
   if (!supportsMods(loader)) throw new Error(UNAVAILABLE);
   const folder = await createModsFolder(config, loader);
   if (!(await fs.lstat(folder)).isDirectory()) throw new Error('The mods folder must be a real folder.');
@@ -132,9 +132,8 @@ async function installMods(config, files, loader, signal, report, curseKey) {
   try {
     for (const [index, file] of [...planned.values()].entries()) {
       report(file.filename, index, planned.size);
-      if (!trustedAsset(file.url, file.source)) throw new Error('The catalog returned an untrusted mod download link.');
-      const headers = file.source === 'curseforge' ? { 'x-api-key': curseKey } : undefined;
-      await download({ ...file, headers, allowRedirect: url => Boolean(trustedAsset(url, file.source)) },
+      if (!trustedAsset(file.url)) throw new Error('The catalog returned an untrusted mod download link.');
+      await download({ ...file, allowRedirect: trustedAsset },
         childPath(stage, file.filename), signal);
     }
     for (const file of planned.values()) {

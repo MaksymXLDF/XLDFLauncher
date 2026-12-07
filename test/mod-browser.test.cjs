@@ -6,7 +6,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { createModProviders } = require('../src/mod-providers.cjs');
+const modrinth = require('../src/modrinth.cjs');
 const { installedTargets, installMods, resolveMods } = require('../src/mod-downloads.cjs');
 const { availableLoaders, createModsFolder, createShaderpacksFolder, versionFolder } = require('../src/versions.cjs');
 
@@ -37,7 +37,7 @@ test('required dependencies are installed once, including an existing renamed JA
   const folder = await createModsFolder(config, 'fabric');
   const contents = { 'base.jar': 'already saved', 'support.jar': 'another mod', 'main.jar': 'selected mod' };
   const make = (project, filename, dependencies) => ({
-    project, version: project, source: 'modrinth', filename, dependencies, size: Buffer.byteLength(contents[filename]),
+    project, version: project, filename, dependencies, size: Buffer.byteLength(contents[filename]),
     sha1: createHash('sha1').update(contents[filename]).digest('hex'), url: 'https://cdn.modrinth.com/' + filename
   });
   const files = {
@@ -46,8 +46,8 @@ test('required dependencies are installed once, including an existing renamed JA
     'root': make('root', 'main.jar', [{ project: 'dep1' }, { project: 'dep2' }])
   };
   await fs.writeFile(path.join(folder, 'renamed.jar'), contents['base.jar']);
-  const graph = await resolveMods({ closest: async (_source, ref) => files[ref.project] },
-    'modrinth', 'root', config.version, 'fabric', AbortSignal.timeout(5000));
+  const graph = await resolveMods({ closest: async ref => files[ref.project] },
+    'root', config.version, 'fabric', AbortSignal.timeout(5000));
   assert.deepEqual(graph.map(file => file.project), ['dep1', 'dep2', 'root']);
 
   const fetch = t.mock.method(globalThis, 'fetch', async url => new Response(contents[new URL(url).pathname.slice(1)]));
@@ -59,64 +59,42 @@ test('required dependencies are installed once, including an existing renamed JA
   assert.deepEqual((await fs.readdir(folder)).sort(), ['main.jar', 'renamed.jar', 'support.jar']);
 });
 
-test('CurseForge uses the selected loader and skips unauthorized CDN URLs', async t => {
-  const responses = [];
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
+test('Modrinth checks exact installed versions and resolves only required dependencies', async t => {
+  const game = '1.21.4';
+  const project = 'Example1';
+  const version = {
+    id: 'Release1', project_id: project, game_versions: [game], loaders: ['fabric'], version_type: 'release',
+    files: [{ filename: 'mod.jar', size: 50, primary: true, url: 'https://cdn.modrinth.com/data/mod.jar',
+      hashes: { sha512: 'a'.repeat(128) } }],
+    dependencies: [{ project_id: 'Required1', dependency_type: 'required' }, { project_id: 'Optional1', dependency_type: 'optional' }]
+  };
+  t.mock.method(globalThis, 'fetch', async url => {
     const uri = new URL(url);
-    responses.push(uri);
-    assert.equal(options.headers['x-api-key'], 'approved-fixture-key');
-    assert.equal(options.redirect, 'error');
-    assert.equal(uri.hostname, 'api.curseforge.com');
-    if (uri.pathname === '/v1/mods/search') {
-      assert.equal(uri.searchParams.get('classId'), '6');
-      return Response.json({ data: [{ id: 301, name: 'Fixture', slug: 'fixture' }], pagination: { totalCount: 1 } });
+    assert.equal(uri.hostname, 'api.modrinth.com');
+    if (uri.pathname === '/v2/search') {
+      assert.equal(uri.searchParams.get('query'), 'Example');
+      return Response.json({ hits: [{ project_id: project, title: 'Example', slug: 'example' }], total_hits: 1 });
     }
-    assert.equal(uri.pathname, '/v1/mods/301/files');
-    assert.equal(uri.searchParams.get('gameVersion'), '1.21.1');
-    assert.equal(uri.searchParams.get('modLoaderType'), '4');
-    return Response.json({ data: [
-      { id: 101, modId: 301, fileName: 'fixture.jar', fileLength: 16, releaseType: 1,
-        gameVersions: ['1.21.1'], hashes: [{ algo: 1, value: 'a'.repeat(40) }],
-        downloadUrl: 'https://untrusted.example/fixture.jar', dependencies: [{ relationType: 2, modId: 600 }] }
-    ], pagination: { totalCount: 1 } });
+    assert.equal(uri.pathname, '/v2/project/' + project + '/version');
+    assert.equal(uri.searchParams.get('loaders'), '["fabric"]');
+    return Response.json([version]);
   });
-  const providers = createModProviders('approved-fixture-key');
-  assert.equal((await providers.search('curseforge', 'fixture', 0)).results[0].id, '301');
-  assert.deepEqual(await providers.compatibility('curseforge', '301', ['1.21.1'], 'fabric'),
-    [{ game: '1.21.1', available: false, restricted: true }]);
-  assert.equal(responses.length, 2);
+  assert.equal((await modrinth.search('Example', 0)).results[0].id, project);
+  assert.deepEqual(await modrinth.compatibility(project, ['1.21.4', '1.21.1'], 'fabric'),
+    [{ game, available: true }, { game: '1.21.1', available: false }]);
+  const match = await modrinth.closest({ project }, game, 'fabric');
+  assert.deepEqual(match.dependencies.map(item => item.project), ['Required1']);
 });
 
-test('CurseForge authenticates official CDN requests and validates redirects before sending its key', async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'xldf-curse-cdn-'));
+test('catalog downloads reject redirects to untrusted hosts', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'xldf-mod-cdn-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const config = { gameDir: directory, version: '1.21.1' };
-  const data = 'download contents';
-  const file = {
-    source: 'curseforge', filename: 'fixture.jar', project: '100', version: '200',
-    url: 'https://edge.forgecdn.net/files/fixture.jar', size: Buffer.byteLength(data),
-    sha1: createHash('sha1').update(data).digest('hex')
-  };
-  const destinations = [];
-  const mock = t.mock.method(globalThis, 'fetch', async (url, options) => {
-    const host = new URL(url).hostname;
-    destinations.push(host);
-    assert.equal(options.headers['x-api-key'], 'fixture-key');
-    assert.equal(options.redirect, 'manual');
-    if (host === 'edge.forgecdn.net') {
-      return new Response(null, { status: 302, headers: { location: 'https://mediafilez.forgecdn.net/files/fixture.jar' } });
-    }
-    assert.equal(host, 'mediafilez.forgecdn.net');
-    return new Response(data);
-  });
-  const result = await installMods(config, [file], 'fabric', AbortSignal.timeout(5000), () => {}, 'fixture-key');
-  assert.equal(result.installed, 1);
-  assert.deepEqual(destinations, ['edge.forgecdn.net', 'mediafilez.forgecdn.net']);
-
-  mock.mock.mockImplementation(async url => {
-    assert.equal(new URL(url).hostname, 'edge.forgecdn.net');
+  const file = { filename: 'fixture.jar', url: 'https://cdn.modrinth.com/data/fixture.jar',
+    size: 100, sha1: 'c'.repeat(40) };
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(new URL(url).hostname, 'cdn.modrinth.com');
     return new Response(null, { status: 302, headers: { location: 'https://untrusted.example/files/blocked.jar' } });
   });
-  const other = { ...file, filename: 'blocked.jar', sha1: 'c'.repeat(40) };
-  await assert.rejects(installMods(config, [other], 'fabric', AbortSignal.timeout(5000), () => {}, 'fixture-key'), /Untrusted download redirect/);
+  await assert.rejects(installMods(config, [file], 'fabric', AbortSignal.timeout(5000), () => {}), /Untrusted download redirect/);
 });

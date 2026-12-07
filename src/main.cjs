@@ -5,6 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
+const { setTimeout: delay } = require('node:timers/promises');
 const { readJson, writeAtomic, fileExists } = require('./files.cjs');
 const { ramLimit, settingValues, validNickname } = require('./settings.cjs');
 const { prepareGame, privateLogPath, runGame } = require('./minecraft.cjs');
@@ -14,11 +15,10 @@ const { versions, getVersion, createVersionFolders, createModsFolder, createShad
 const { validClientId, signIn, renew, localProfile, LOGIN_URL } = require('./account.cjs');
 const { DISCORD_APP_ID, createPresence } = require('./presence.cjs');
 const { createUpdates } = require('./updates.cjs');
-const { optifineDetails, importOptifine } = require('./optifine.cjs');
-const { SOURCES, createModProviders, identifier } = require('./mod-providers.cjs');
+const modrinth = require('./modrinth.cjs');
 const { installedTargets, resolveMods, installMods, UNAVAILABLE } = require('./mod-downloads.cjs');
 const { createSkinLibrary, uploadSkin } = require('./skins.cjs');
-const { configureSignedUpdates } = require('./signed-updater.cjs');
+const { configureSignedUpdates, checkStartupRelease } = require('./signed-updater.cjs');
 const { startUpdateSession, announceUpdatedLauncher, cleanUpdateSession, activeUpdate, updateArgument, sessionDirectory } = require('./update-session.cjs');
 
 const { updateLogPath, beginUpdateLog, appendUpdateLog } = require('./update-log.cjs');
@@ -29,6 +29,7 @@ const INDEX = path.join(__dirname, 'ui', 'index.html');
 const MAX_RAM = ramLimit(os.totalmem());
 const presence = createPresence();
 let mainWindow;
+let startupWindow;
 let preparingUpdate;
 let config;
 let account = null;
@@ -40,7 +41,6 @@ let signingOut = false;
 let skinLibrary;
 let skinOperation = false;
 let modOperation = false;
-let curseForgeKey = '';
 let job;
 let status = { kind: 'idle', title: 'Ready to Play', detail: '', percent: 0 };
 let authStatus = { kind: 'idle' };
@@ -78,6 +78,26 @@ function showUpdate(value) {
   send('update', updateStatus);
 }
 
+function destroyStartup() {
+  const window = startupWindow?.window;
+  startupWindow = undefined;
+  if (window && !window.isDestroyed()) window.destroy();
+}
+
+function foregroundWindow() {
+  return preparingUpdate?.window || startupWindow?.window || mainWindow;
+}
+
+function showLauncher() {
+  startupWindow?.advance('Запуск лаунчера...', 86);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.show();
+    destroyStartup();
+    return;
+  }
+  createWindow();
+}
+
 async function openLauncherUpdate(release) {
   const data = app.getPath('userData');
   await beginUpdateLog(data, `XLDF Launcher ${app.getVersion()} → ${release.version}`);
@@ -89,12 +109,13 @@ async function openLauncherUpdate(release) {
     preparingUpdate = screen;
     screen.window.once('closed', () => {
       if (preparingUpdate === screen) preparingUpdate = undefined;
-      if (!closingForUpdate && !mainWindow.isDestroyed()) mainWindow.show();
+      if (!closingForUpdate && shown) showLauncher();
     });
     await screen.show();
     shown = true;
     screen.advance(`Preparing to update to XLDF Launcher ${release.version}…`);
-    mainWindow.hide();
+    startupWindow?.window.hide();
+    mainWindow?.hide();
     await startUpdateSession(app, release);
     await appendUpdateLog(data, 'The separate updater is ready.');
   } catch (error) {
@@ -109,6 +130,7 @@ async function openLauncherUpdate(release) {
     throw error;
   }
   closingForUpdate = true;
+  destroyStartup();
   if (!screen.window.isDestroyed()) screen.window.destroy();
   app.quit();
 }
@@ -135,7 +157,7 @@ function snapshot() {
     suggestedFolder: defaultFolder(), version: config.version, launcherVersion: app.getVersion(),
     versions: versions.map(version => ({ ...version, loaders: Object.keys(availableLoaders(version.id)) })),
     accountName: accountName(), accountEnabled: Boolean(clientId), status, authStatus, lastLog, errorAtStartup,
-    loaderNames, updateStatus, modOperation, curseForgeConnected: Boolean(curseForgeKey)
+    loaderNames, updateStatus, modOperation
   };
 }
 
@@ -313,10 +335,6 @@ function applySkinOnWebsite(id) {
   });
 }
 
-function curseKeyPath() {
-  return path.join(app.getPath('userData'), 'curseforge.enc');
-}
-
 async function withModOperation(action) {
   if (job || modOperation || updates?.installing) throw new Error('Finish the current operation first.');
   modOperation = true;
@@ -338,91 +356,32 @@ async function checkModTarget(loader, game) {
   if (!targets.some(target => target.loader === loader && target.game === game)) throw new Error(UNAVAILABLE);
 }
 
-async function searchMods(source, query, page) {
-  if (![...SOURCES, 'all'].includes(source) || typeof query !== 'string' || query.length > 100 ||
-    !Number.isInteger(page) || page < 0 || page > 199) throw new Error('Invalid mod search.');
-  const active = source === 'all' ? SOURCES.filter(name => name !== 'curseforge' || curseForgeKey) : [source];
-  const providers = createModProviders(curseForgeKey);
-  const replies = await Promise.allSettled(active.map(name => providers.search(name, query.trim(), page)));
-  const results = [];
-  const errors = [];
-  let more = false;
-  for (const [index, reply] of replies.entries()) {
-    if (reply.status === 'fulfilled') {
-      results.push(...reply.value.results);
-      more ||= reply.value.more;
-    } else {
-      errors.push((active[index] === 'curseforge' ? 'CurseForge' : 'Modrinth') + ' — ' + message(reply.reason));
-    }
-  }
-  return { results, errors, more };
-}
-
-function modSource(source, id) {
-  if (!SOURCES.includes(source)) throw new Error('Unknown mod catalog.');
-  return identifier(source, id);
-}
-
-async function setCurseForgeKey(value) {
-  if (typeof value !== 'string' || (value !== '' && !/^[!-~]{8,512}$/.test(value))) {
-    throw new Error('Enter a valid CurseForge API key.');
-  }
-  if (modOperation) throw new Error('Wait for the mod installation to finish.');
-  if (!value) {
-    await fs.rm(curseKeyPath(), { force: true });
-    curseForgeKey = '';
-    return false;
-  }
-  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows could not securely save the API key.');
-  await createModProviders(value).search('curseforge', '', 0);
-  await writeAtomic(curseKeyPath(), safeStorage.encryptString(value));
-  curseForgeKey = value;
-  return true;
-}
-
 function registerHandlers() {
   ipcMain.handle('xldf:open-previous-launcher', event => {
     if (preparingUpdate?.canReturn && preparingUpdate.accepts(event)) preparingUpdate.window.close();
   });
   const actions = {
     state: snapshot,
-    searchMods,
+    searchMods: (query, page) => modrinth.search(query, page),
     installedModTargets: () => installedTargets(config, runtimeRoot),
-    setCurseForgeKey,
-    openCurseForgeAccess: () => shell.openExternal('https://support.curseforge.com/support/solutions/articles/9000208346'),
-    openModPage: (source, id, slug) => {
-      const project = modSource(source, id);
+    openModPage: (id, slug) => {
+      const project = modrinth.identifier(id);
       if (slug && (typeof slug !== 'string' || !/^[a-zA-Z0-9_-]{1,150}$/.test(slug))) throw new Error('Invalid project link.');
-      if (source === 'modrinth') return shell.openExternal('https://modrinth.com/mod/' + (slug || project));
-      return shell.openExternal(slug ? 'https://www.curseforge.com/minecraft/mc-mods/' + slug : 'https://www.curseforge.com/minecraft/search');
+      return shell.openExternal('https://modrinth.com/mod/' + (slug || project));
     },
-    modCompatibility: async (source, id, loader) => {
-      const project = modSource(source, id);
+    modCompatibility: async (id, loader) => {
+      const project = modrinth.identifier(id);
       if (!supportsMods(loader)) return [];
       const games = (await installedTargets(config, runtimeRoot)).filter(target => target.loader === loader).map(target => target.game);
-      return games.length ? createModProviders(curseForgeKey).compatibility(source, project, games, loader) : [];
+      return games.length ? modrinth.compatibility(project, games, loader) : [];
     },
-    installCatalogMod: (source, id, game, loader) => withModOperation(async () => {
-      const project = modSource(source, id);
+    installCatalogMod: (id, game, loader) => withModOperation(async () => {
+      const project = modrinth.identifier(id);
       await checkModTarget(loader, game);
       const signal = AbortSignal.timeout(10 * 60_000);
-      const files = await resolveMods(createModProviders(curseForgeKey), source, project, game, loader, signal);
+      const files = await resolveMods(modrinth, project, game, loader, signal);
       return installMods({ ...config, version: game }, files, loader, signal, (file, done, total) =>
-        send('modProgress', { file, done, total }), curseForgeKey);
-    }),
-    optifineDetails: version => optifineDetails({ ...config, version }),
-    openOptifineDownload: version => {
-      const file = availableLoaders(version).optifine;
-      if (!file) throw new Error('OptiFine is unavailable for this version.');
-      return shell.openExternal('https://optifine.net/adloadx?f=' + encodeURIComponent(file));
-    },
-    importOptifine: version => withModOperation(async () => {
-      if (!config.gameDir || !availableLoaders(version).optifine) throw new Error('Choose a supported OptiFine version first.');
-      const result = await dialog.showOpenDialog(mainWindow, {
-        title: 'Import the official OptiFine installer', properties: ['openFile'],
-        filters: [{ name: 'OptiFine installer', extensions: ['jar'] }]
-      });
-      return result.canceled ? null : importOptifine({ ...config, version }, path.join(runtimeRoot, 'cache'), result.filePaths[0]);
+        send('modProgress', { file, done, total }));
     }),
     checkUpdates: () => updates?.check(),
     showUpdateLog: async () => {
@@ -547,8 +506,16 @@ function createWindow() {
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', event => event.preventDefault());
   mainWindow.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  mainWindow.once('ready-to-show', () => {
-    if (!preparingUpdate) mainWindow.show();
+  mainWindow.once('ready-to-show', async () => {
+    if (startupWindow && !preparingUpdate) {
+      startupWindow.advance('Запуск лаунчера...', 100);
+      await delay(180);
+    }
+    if (mainWindow.isDestroyed()) return;
+    if (!preparingUpdate) {
+      mainWindow.show();
+      destroyStartup();
+    }
     const previousUpdate = updateReadyId ? announceUpdatedLauncher(app, updateReadyId)
       : updateRecoveryId ? cleanUpdateSession(app, updateRecoveryId) : null;
     void previousUpdate?.catch(console.error).finally(() => {
@@ -567,12 +534,17 @@ function createWindow() {
       login?.abort();
     }
   });
-  mainWindow.loadFile(INDEX);
+  void mainWindow.loadFile(INDEX).catch(error => {
+    dialog.showErrorBox('XLDF Launcher', message(error));
+    app.quit();
+  });
 }
 
-async function initialize() {
+async function initialize(splash) {
+  startupWindow = splash;
   const active = await activeUpdate(app.getPath('userData'));
   if (active && active.id !== updateReadyId && active.id !== updateRecoveryId) {
+    destroyStartup();
     app.quit();
     return;
   }
@@ -580,13 +552,6 @@ async function initialize() {
   hasUpdateLog = await fileExists(updateLogPath(app.getPath('userData'))).catch(() => false);
   configFile = path.join(app.getPath('userData'), 'settings.json');
   accountFile = path.join(app.getPath('userData'), 'account.enc');
-  if (safeStorage.isEncryptionAvailable()) {
-    try {
-      curseForgeKey = safeStorage.decryptString(await fs.readFile(curseKeyPath()));
-    } catch {
-      curseForgeKey = '';
-    }
-  }
   skinLibrary = createSkinLibrary(app.getPath('userData'), png => nativeImage.createFromBuffer(png).toPNG());
   runtimeRoot = path.join(app.getPath('userData'), 'minecraft-runtime');
   await fs.mkdir(runtimeRoot, { recursive: true });
@@ -602,6 +567,7 @@ async function initialize() {
   const candidate = [local?.clientId, process.env.XLDF_MSA_CLIENT_ID, build.clientId].find(validClientId);
   clientId = candidate || '';
   presence.configure(DISCORD_APP_ID);
+  app.once('before-quit', () => presence.stop());
   if (clientId && safeStorage.isEncryptionAvailable() && await fileExists(accountFile)) {
     try {
       const stored = JSON.parse(safeStorage.decryptString(await fs.readFile(accountFile)));
@@ -642,31 +608,21 @@ async function initialize() {
     }
   }
   registerHandlers();
-  createWindow();
-  if (!updateReadyId && !updateRecoveryId) void updates?.check();
+  if (updates && !updateReadyId && !updateRecoveryId) {
+    startupWindow?.advance('Перевірка оновлень...', 36);
+    await updates.check(() => checkStartupRelease(build.githubRepository, build.updatePublicKey,
+      app.getVersion(), AbortSignal.timeout(5500)));
+  }
+  if (!closingForUpdate && !preparingUpdate) showLauncher();
 }
 
-const updateWorkerId = updateArgument('update-worker');
-if (updateWorkerId && app.isPackaged && process.platform === 'win32') {
-  void runUpdateWorker(app, updateWorkerId).catch(async error => {
-    const file = path.join(sessionDirectory(app, updateWorkerId), 'worker-error.json');
+function startWorker() {
+  const id = updateArgument('update-worker');
+  return runUpdateWorker(app, id).catch(async error => {
+    const file = path.join(sessionDirectory(app, id), 'worker-error.json');
     await writeAtomic(file, JSON.stringify({ message: message(error) })).catch(() => {});
     app.exit(1);
   });
-} else if (!app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
-  app.setAppUserModelId('com.xldf.launcher');
-  app.on('second-instance', () => {
-    const window = preparingUpdate?.window || mainWindow;
-    if (window?.isMinimized()) window.restore();
-    window?.show();
-    window?.focus();
-  });
-  app.on('before-quit', () => presence.stop());
-  app.on('window-all-closed', () => app.quit());
-  app.whenReady().then(initialize).catch(error => {
-    dialog.showErrorBox('XLDF Launcher', message(error));
-    app.quit();
-  });
 }
+
+module.exports = { initialize, startWorker, foregroundWindow };

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://cdn.modrinth.com https://cdn-raw.modrinth.com https://media.forgecdn.net https://edge.forgecdn.net https://mediafilez.forgecdn.net; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://cdn.modrinth.com https://cdn-raw.modrinth.com; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark">
   <title>XLDF Launcher</title>
   <link rel="icon" href="icon.png">
@@ -45,7 +45,7 @@
       </nav>
       <div class="sidebar-footer">
         <button class="nav-item" id="open-folder"><svg><use href="#folder"/></svg>Minecraft Folder</button>
-        <small>XLDF Launcher <span id="build-number">1.4.2</span></small>
+        <small>XLDF Launcher <span id="build-number">1.4.3</span></small>
       </div>
     </aside>
 
@@ -108,30 +108,14 @@
               <svg class="quick-arrow"><use href="#arrow"/></svg>
             </button>
           </div>
-          <div class="settings-card optifine-tools" id="optifine-tools" hidden>
-            <div><h2>OptiFine</h2><p id="optifine-note" role="status"></p></div>
-            <div class="catalog-actions">
-              <button type="button" class="secondary" id="get-optifine">Get OptiFine</button>
-              <button type="button" class="secondary" id="import-optifine">Import JAR</button>
-            </div>
-          </div>
         </section>
 
         <section class="page" id="mods" hidden>
           <div class="page-title"><h1>Mods</h1></div>
           <form class="catalog-toolbar" id="mod-search-form">
-            <input type="search" id="mod-query" maxlength="100" aria-label="Search mods" placeholder="Search mods">
-            <select id="mod-source" aria-label="Mod catalog">
-              <option value="all">All catalogs</option>
-              <option value="modrinth">Modrinth</option>
-              <option value="curseforge">CurseForge</option>
-            </select>
+            <input type="search" id="mod-query" maxlength="100" aria-label="Search mods" placeholder="Search Modrinth">
             <button type="submit" class="primary">Search</button>
           </form>
-          <div class="catalog-connection">
-            <p id="curse-connection" class="skin-hint"></p>
-            <button type="button" id="connect-curseforge" class="secondary">Connect CurseForge</button>
-          </div>
           <p id="mod-search-status" class="form-message" role="status"></p>
           <div id="mod-results" class="mod-results"></div>
           <button type="button" id="more-mods" class="secondary" hidden>Load More</button>
@@ -280,22 +264,6 @@
       <button type="button" id="confirm-mod-install" class="primary" disabled>Download</button>
       <button type="button" id="close-mod-picker" class="secondary">Close</button>
     </div>
-  </dialog>
-
-  <dialog id="curseforge-dialog" aria-labelledby="curseforge-title">
-    <h1 id="curseforge-title">CurseForge</h1>
-    <p>Connect an approved CurseForge API key to search and download allowed mods.</p>
-    <form id="curseforge-form">
-      <label for="curseforge-key">API key</label>
-      <input type="password" id="curseforge-key" maxlength="512" autocomplete="off" required>
-      <p id="curseforge-status" class="form-message" role="status"></p>
-      <div class="form-footer">
-        <button type="submit" class="primary" id="save-curseforge-key">Connect</button>
-        <button type="button" class="secondary" id="request-curseforge-key">Request API Access</button>
-        <button type="button" class="secondary" id="disconnect-curseforge" hidden>Disconnect</button>
-        <button type="button" class="secondary" id="close-curseforge-dialog">Close</button>
-      </div>
-    </form>
   </dialog>
 
   <dialog id="setup" aria-labelledby="setup-heading">

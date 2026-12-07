@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { childPath, jsonRequest, requestSignal, fileExists, download } = require('./files.cjs');
-const { optifineInstaller, optifinePlan } = require('./optifine.cjs');
+const { ensureOptifine } = require('./optifine.cjs');
 const { availableLoaders, loaderNames } = require('./versions.cjs');
 
 const executables = promisify(execFile);
@@ -129,9 +129,7 @@ async function installLoader(loader, version, cache, java, report, signal, confi
         profileUrls: [endpoint + '/' + encodeURIComponent(selected) + '/profile/json']
       }));
     } else if (loader === 'optifine') {
-      const installer = optifineInstaller(config);
-      if (!await fileExists(installer)) throw new Error('Import the matching OptiFine installer from the Play page first.');
-      const result = await optifinePlan(installer, version, cache, java, signal);
+      const result = await ensureOptifine(config, cache, java, report, signal);
       for (const task of result.plan.tasks) {
         for (const output of task.outputs) await fs.mkdir(path.dirname(output.path), { recursive: true });
         report('Installing OptiFine', 57, version);

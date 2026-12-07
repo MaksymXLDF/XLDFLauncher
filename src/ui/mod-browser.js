@@ -4,10 +4,8 @@ function createModBrowser(api, blocked) {
   const el = id => document.getElementById(id);
   const browser = el('mod-results');
   const picker = el('mod-picker');
-  const sourceNames = { modrinth: 'Modrinth', curseforge: 'CurseForge' };
   const unavailable = 'Мод недоступний для цієї версії';
   let loaderNames;
-  let connected;
   let searched = false;
   let page = 0;
   let searchRequest = 0;
@@ -45,7 +43,7 @@ function createModBrowser(api, blocked) {
     row.className = 'mod-result-top';
     const icon = document.createElement('div');
     icon.className = 'mod-result-icon';
-    icon.textContent = sourceNames[item.source]?.slice(0, 1) || '';
+    icon.textContent = 'M';
     if (item.icon) {
       const img = document.createElement('img');
       img.alt = '';
@@ -60,7 +58,7 @@ function createModBrowser(api, blocked) {
     title.textContent = item.name;
     title.title = item.name;
     const author = document.createElement('p');
-    author.textContent = [sourceNames[item.source], item.author].filter(Boolean).join(' · ');
+    author.textContent = item.author;
     heading.append(title, author);
     row.append(icon, heading);
     const description = document.createElement('p');
@@ -71,7 +69,7 @@ function createModBrowser(api, blocked) {
     download.dataset.installMod = '';
     download.disabled = blocked();
     const details = button('Project', () => {
-      void api.openModPage(item.source, item.id, item.slug).catch(error =>
+      void api.openModPage(item.id, item.slug).catch(error =>
         message('mod-search-status', readable(error), true));
     });
     actions.append(download, details);
@@ -83,23 +81,17 @@ function createModBrowser(api, blocked) {
     const request = ++searchRequest;
     if (!append) {
       page = 0;
-      activeSearch = { source: el('mod-source').value, query: el('mod-query').value.trim() };
+      activeSearch = el('mod-query').value.trim();
       browser.replaceChildren();
     }
     el('more-mods').hidden = true;
     message('mod-search-status', 'Searching mods…');
     searched = true;
-    const { source, query } = activeSearch;
-    if (source === 'curseforge' && !connected) {
-      message('mod-search-status', 'Connect CurseForge to browse its mods.');
-      return;
-    }
     try {
-      const data = await api.searchMods(source, query, page);
+      const data = await api.searchMods(activeSearch, page);
       if (request !== searchRequest) return;
       browser.append(...data.results.map(modCard));
-      message('mod-search-status', data.errors.join(' · ') ||
-        (browser.childElementCount ? '' : 'No mods match this search.'), Boolean(data.errors.length));
+      message('mod-search-status', browser.childElementCount ? '' : 'No mods match this search.');
       el('more-mods').hidden = !data.more;
     } catch (error) {
       if (request === searchRequest) message('mod-search-status', readable(error), true);
@@ -151,14 +143,14 @@ function createModBrowser(api, blocked) {
     }
     message('mod-install-status', 'Checking compatibility…');
     try {
-      const compatible = await api.modCompatibility(project.source, project.id, value);
+      const compatible = await api.modCompatibility(project.id, value);
       if (!picker.open || request !== pickerRequest) return;
       const byVersion = new Map(compatible.map(item => [item.game, item]));
       for (const game of games) {
         const support = byVersion.get(game);
         const control = button(game, () => {
           if (!support?.available) {
-            message('mod-install-status', unavailable + (support?.restricted ? ' · Downloads are restricted by the author.' : ''), true);
+            message('mod-install-status', unavailable, true);
             return;
           }
           selected = { game, loader: value };
@@ -205,30 +197,7 @@ function createModBrowser(api, blocked) {
     }
   }
 
-  function connection() {
-    el('connect-curseforge').textContent = connected ? 'Manage CurseForge' : 'Connect CurseForge';
-    el('curse-connection').textContent = connected ? 'CurseForge connected' : 'CurseForge requires an approved API key.';
-    el('disconnect-curseforge').hidden = !connected;
-  }
-
-  async function changeKey(key) {
-    const actions = ['save-curseforge-key', 'disconnect-curseforge', 'close-curseforge-dialog'];
-    for (const id of actions) el(id).disabled = true;
-    try {
-      connected = await api.setCurseForgeKey(key);
-      el('curseforge-key').value = '';
-      connection();
-      el('curseforge-dialog').close();
-      await search();
-    } catch (error) {
-      message('curseforge-status', readable(error), true);
-    } finally {
-      for (const id of actions) el(id).disabled = false;
-    }
-  }
-
   el('mod-search-form').addEventListener('submit', event => { event.preventDefault(); void search(); });
-  el('mod-source').addEventListener('change', () => void search());
   el('more-mods').addEventListener('click', () => { page++; void search(true); });
   el('close-mod-picker').addEventListener('click', () => picker.close());
   picker.addEventListener('cancel', event => { if (installing) event.preventDefault(); });
@@ -239,7 +208,7 @@ function createModBrowser(api, blocked) {
     controls();
     message('mod-install-status', 'Resolving required dependencies…');
     try {
-      const result = await api.installCatalogMod(project.source, project.id, selected.game, selected.loader);
+      const result = await api.installCatalogMod(project.id, selected.game, selected.loader);
       message('mod-install-status', result.installed
         ? (result.dependencies ? 'Завантажено мод і усі залежності' : 'Завантажено мод')
         : 'Мод уже встановлено');
@@ -251,26 +220,8 @@ function createModBrowser(api, blocked) {
       controls();
     }
   });
-  el('connect-curseforge').addEventListener('click', () => {
-    el('curseforge-key').value = '';
-    message('curseforge-status', '');
-    el('curseforge-dialog').showModal();
-  });
-  el('close-curseforge-dialog').addEventListener('click', () => el('curseforge-dialog').close());
-  el('request-curseforge-key').addEventListener('click', () => void api.openCurseForgeAccess().catch(error =>
-    message('curseforge-status', readable(error), true)));
-  el('disconnect-curseforge').addEventListener('click', () => void changeKey(''));
-  el('curseforge-form').addEventListener('submit', event => {
-    event.preventDefault();
-    void changeKey(el('curseforge-key').value.trim());
-  });
-
   return {
-    init(labels, curseConnected) {
-      loaderNames = labels;
-      connected = curseConnected;
-      connection();
-    },
+    init(labels) { loaderNames = labels; },
     open() { if (!searched) void search(); },
     controls,
     progress({ file, done, total }) {
