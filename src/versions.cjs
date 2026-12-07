@@ -4,7 +4,8 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const versions = require('../version/catalog.json');
 const loaderCatalog = require('../version/loaders.json');
-const loaderNames = { vanilla: 'Vanilla', fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' };
+const optifineCatalog = require('../version/optifine.json');
+const loaderNames = { vanilla: 'Vanilla', fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge', optifine: 'OptiFine' };
 const DEFAULT_VERSION = '1.16.5';
 const versionById = new Map(versions.map(version => [version.id, version]));
 
@@ -25,15 +26,27 @@ function selectedLoader(config) {
   return config.loaders?.[config.version] || 'vanilla';
 }
 
+function supportsMods(loader) {
+  return ['fabric', 'quilt', 'forge', 'neoforge'].includes(loader);
+}
+
 async function createModsFolder(config, loader = selectedLoader(config)) {
   if (loader === 'vanilla') throw new Error('Vanilla Minecraft does not use mods. Choose a mod loader first.');
+  if (!supportsMods(loader)) throw new Error('Choose a mod loader that supports mods.');
   const folder = path.join(versionFolder(config, loader), 'mods');
   await fs.mkdir(folder, { recursive: true });
   return folder;
 }
 
+async function createShaderpacksFolder(config) {
+  const folder = path.join(versionFolder(config, 'optifine'), 'shaderpacks');
+  await fs.mkdir(folder, { recursive: true });
+  return folder;
+}
+
 function availableLoaders(version) {
-  return loaderCatalog[version] || {};
+  const loaders = loaderCatalog[version] || {};
+  return Object.hasOwn(optifineCatalog, version) ? { ...loaders, optifine: optifineCatalog[version] } : loaders;
 }
 
 function gameFolder(config) {
@@ -99,4 +112,4 @@ async function createGameFolder(config) {
 }
 
 module.exports = { DEFAULT_VERSION, versions, getVersion, gameFolder, createGameFolder, profileFiles,
-  versionFolder, createVersionFolders, createModsFolder, availableLoaders, loaderNames, selectedLoader };
+  versionFolder, createVersionFolders, createModsFolder, createShaderpacksFolder, supportsMods, availableLoaders, loaderNames, selectedLoader };

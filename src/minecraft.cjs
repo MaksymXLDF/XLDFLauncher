@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const os = require('node:os');
 const { childPath, download, downloadGroup, unzipTo, writeAtomic, fileExists } = require('./files.cjs');
-const { getVersion, createGameFolder, versionFolder, createModsFolder, loaderNames, selectedLoader } = require('./versions.cjs');
+const { getVersion, createGameFolder, versionFolder, createModsFolder, createShaderpacksFolder, supportsMods, loaderNames, selectedLoader } = require('./versions.cjs');
 const { installLoader } = require('./mod-loaders.cjs');
 const { prepareJava } = require('./java.cjs');
 const { redactStream } = require('./safe-log.cjs');
@@ -130,7 +130,8 @@ async function prepareGame(config, profile, launcherVersion, report, signal, run
   const cache = path.join(runtimeRoot, 'cache');
   const folder = versionFolder(config);
   const loader = selectedLoader(config);
-  if (loader !== 'vanilla') await createModsFolder(config, loader);
+  if (supportsMods(loader)) await createModsFolder(config, loader);
+  if (loader === 'optifine') await createShaderpacksFolder(config);
   const game = loader === 'vanilla' ? await createGameFolder(config) : folder;
   const assets = path.join(cache, 'assets');
   const libraryRoot = path.join(cache, 'libraries');
@@ -161,7 +162,7 @@ async function prepareGame(config, profile, launcherVersion, report, signal, run
   let launchMetadata = metadata;
   let classFiles = artifacts.map(item => item.file);
   if (loader !== 'vanilla') {
-    const installed = await installLoader(loader, version.id, cache, java, report, signal);
+    const installed = await installLoader(loader, version.id, cache, java, report, signal, config);
     const patchedLogging = new Map(artifacts.filter(item => item.sha256).map(item => [path.basename(path.dirname(path.dirname(item.file))), item.file]));
     classFiles = installed.libraries.filter(lib => !lib.isNative && !alternateNative(lib.name)).map(lib => {
       if (/^org\.apache\.logging\.log4j:log4j-(?:api|core|slf4j18-impl):2\.(?:8\.1|14\.1|17\.0)$/.test(lib.name)) {

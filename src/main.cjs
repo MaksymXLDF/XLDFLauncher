@@ -10,10 +10,13 @@ const { ramLimit, settingValues, validNickname } = require('./settings.cjs');
 const { prepareGame, privateLogPath, runGame } = require('./minecraft.cjs');
 const { beginOptionsSync } = require('./minecraft-options.cjs');
 const { beginServerSync } = require('./minecraft-servers.cjs');
-const { versions, getVersion, createVersionFolders, createModsFolder, availableLoaders, loaderNames } = require('./versions.cjs');
+const { versions, getVersion, createVersionFolders, createModsFolder, createShaderpacksFolder, supportsMods, availableLoaders, loaderNames } = require('./versions.cjs');
 const { validClientId, signIn, renew, localProfile, LOGIN_URL } = require('./account.cjs');
 const { DISCORD_APP_ID, createPresence } = require('./presence.cjs');
 const { createUpdates } = require('./updates.cjs');
+const { optifineDetails, importOptifine } = require('./optifine.cjs');
+const { SOURCES, createModProviders, identifier } = require('./mod-providers.cjs');
+const { installedTargets, resolveMods, installMods, UNAVAILABLE } = require('./mod-downloads.cjs');
 const { createSkinLibrary, uploadSkin } = require('./skins.cjs');
 const { configureSignedUpdates } = require('./signed-updater.cjs');
 const { startUpdateSession, announceUpdatedLauncher, cleanUpdateSession, activeUpdate, updateArgument, sessionDirectory } = require('./update-session.cjs');
@@ -36,6 +39,8 @@ let login;
 let signingOut = false;
 let skinLibrary;
 let skinOperation = false;
+let modOperation = false;
+let curseForgeKey = '';
 let job;
 let status = { kind: 'idle', title: 'Ready to Play', detail: '', percent: 0 };
 let authStatus = { kind: 'idle' };
@@ -130,7 +135,7 @@ function snapshot() {
     suggestedFolder: defaultFolder(), version: config.version, launcherVersion: app.getVersion(),
     versions: versions.map(version => ({ ...version, loaders: Object.keys(availableLoaders(version.id)) })),
     accountName: accountName(), accountEnabled: Boolean(clientId), status, authStatus, lastLog, errorAtStartup,
-    loaderNames, updateStatus
+    loaderNames, updateStatus, modOperation, curseForgeConnected: Boolean(curseForgeKey)
   };
 }
 
@@ -175,7 +180,7 @@ function folderInside(folder, parent) {
 }
 
 async function saveSettings(update) {
-  if (job || updates?.installing) throw new Error('Finish the current operation before changing settings.');
+  if (job || modOperation || updates?.installing) throw new Error('Finish the current operation before changing settings.');
   if (!update || typeof update !== 'object') throw new Error('Invalid settings.');
   const settings = settingValues(update, MAX_RAM);
   for (const [major, binary] of Object.entries(settings.javaPaths)) {
@@ -195,7 +200,7 @@ async function saveSettings(update) {
 }
 
 async function launch() {
-  if (job || updates?.installing || login || skinOperation || signingOut) return;
+  if (job || updates?.installing || login || skinOperation || modOperation || signingOut) return;
   if (!config.gameDir) throw new Error('Choose a Minecraft folder first.');
   const launchConfig = { ...config };
   const controller = new AbortController();
@@ -308,12 +313,117 @@ function applySkinOnWebsite(id) {
   });
 }
 
+function curseKeyPath() {
+  return path.join(app.getPath('userData'), 'curseforge.enc');
+}
+
+async function withModOperation(action) {
+  if (job || modOperation || updates?.installing) throw new Error('Finish the current operation first.');
+  modOperation = true;
+  send('modOperation', true);
+  try {
+    return await action();
+  } finally {
+    modOperation = false;
+    send('modOperation', false);
+    updates?.tryInstall();
+  }
+}
+
+async function checkModTarget(loader, game) {
+  if (!supportsMods(loader) || !getVersion(game) || !Object.hasOwn(availableLoaders(game), loader)) {
+    throw new Error(UNAVAILABLE);
+  }
+  const targets = await installedTargets(config, runtimeRoot);
+  if (!targets.some(target => target.loader === loader && target.game === game)) throw new Error(UNAVAILABLE);
+}
+
+async function searchMods(source, query, page) {
+  if (![...SOURCES, 'all'].includes(source) || typeof query !== 'string' || query.length > 100 ||
+    !Number.isInteger(page) || page < 0 || page > 199) throw new Error('Invalid mod search.');
+  const active = source === 'all' ? SOURCES.filter(name => name !== 'curseforge' || curseForgeKey) : [source];
+  const providers = createModProviders(curseForgeKey);
+  const replies = await Promise.allSettled(active.map(name => providers.search(name, query.trim(), page)));
+  const results = [];
+  const errors = [];
+  let more = false;
+  for (const [index, reply] of replies.entries()) {
+    if (reply.status === 'fulfilled') {
+      results.push(...reply.value.results);
+      more ||= reply.value.more;
+    } else {
+      errors.push((active[index] === 'curseforge' ? 'CurseForge' : 'Modrinth') + ' — ' + message(reply.reason));
+    }
+  }
+  return { results, errors, more };
+}
+
+function modSource(source, id) {
+  if (!SOURCES.includes(source)) throw new Error('Unknown mod catalog.');
+  return identifier(source, id);
+}
+
+async function setCurseForgeKey(value) {
+  if (typeof value !== 'string' || (value !== '' && !/^[!-~]{8,512}$/.test(value))) {
+    throw new Error('Enter a valid CurseForge API key.');
+  }
+  if (modOperation) throw new Error('Wait for the mod installation to finish.');
+  if (!value) {
+    await fs.rm(curseKeyPath(), { force: true });
+    curseForgeKey = '';
+    return false;
+  }
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows could not securely save the API key.');
+  await createModProviders(value).search('curseforge', '', 0);
+  await writeAtomic(curseKeyPath(), safeStorage.encryptString(value));
+  curseForgeKey = value;
+  return true;
+}
+
 function registerHandlers() {
   ipcMain.handle('xldf:open-previous-launcher', event => {
     if (preparingUpdate?.canReturn && preparingUpdate.accepts(event)) preparingUpdate.window.close();
   });
   const actions = {
     state: snapshot,
+    searchMods,
+    installedModTargets: () => installedTargets(config, runtimeRoot),
+    setCurseForgeKey,
+    openCurseForgeAccess: () => shell.openExternal('https://support.curseforge.com/support/solutions/articles/9000208346'),
+    openModPage: (source, id, slug) => {
+      const project = modSource(source, id);
+      if (slug && (typeof slug !== 'string' || !/^[a-zA-Z0-9_-]{1,150}$/.test(slug))) throw new Error('Invalid project link.');
+      if (source === 'modrinth') return shell.openExternal('https://modrinth.com/mod/' + (slug || project));
+      return shell.openExternal(slug ? 'https://www.curseforge.com/minecraft/mc-mods/' + slug : 'https://www.curseforge.com/minecraft/search');
+    },
+    modCompatibility: async (source, id, loader) => {
+      const project = modSource(source, id);
+      if (!supportsMods(loader)) return [];
+      const games = (await installedTargets(config, runtimeRoot)).filter(target => target.loader === loader).map(target => target.game);
+      return games.length ? createModProviders(curseForgeKey).compatibility(source, project, games, loader) : [];
+    },
+    installCatalogMod: (source, id, game, loader) => withModOperation(async () => {
+      const project = modSource(source, id);
+      await checkModTarget(loader, game);
+      const signal = AbortSignal.timeout(10 * 60_000);
+      const files = await resolveMods(createModProviders(curseForgeKey), source, project, game, loader, signal);
+      return installMods({ ...config, version: game }, files, loader, signal, (file, done, total) =>
+        send('modProgress', { file, done, total }), curseForgeKey);
+    }),
+    optifineDetails: version => optifineDetails({ ...config, version }),
+    openOptifineDownload: version => {
+      const file = availableLoaders(version).optifine;
+      if (!file) throw new Error('OptiFine is unavailable for this version.');
+      return shell.openExternal('https://optifine.net/adloadx?f=' + encodeURIComponent(file));
+    },
+    importOptifine: version => withModOperation(async () => {
+      if (!config.gameDir || !availableLoaders(version).optifine) throw new Error('Choose a supported OptiFine version first.');
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: 'Import the official OptiFine installer', properties: ['openFile'],
+        filters: [{ name: 'OptiFine installer', extensions: ['jar'] }]
+      });
+      return result.canceled ? null : importOptifine({ ...config, version }, path.join(runtimeRoot, 'cache'), result.filePaths[0]);
+    }),
     checkUpdates: () => updates?.check(),
     showUpdateLog: async () => {
       const file = updateLogPath(app.getPath('userData'));
@@ -376,8 +486,10 @@ function registerHandlers() {
         shell.showItemInFolder(log);
         return;
       }
-      if (type !== 'game' && type !== 'mods') throw new Error('Unknown folder.');
-      const folder = type === 'mods' ? await createModsFolder({ ...config, version }, loader) : config.gameDir;
+      if (type !== 'game' && type !== 'mods' && type !== 'shaderpacks') throw new Error('Unknown folder.');
+      let folder = config.gameDir;
+      if (type === 'mods') folder = await createModsFolder({ ...config, version }, loader);
+      if (type === 'shaderpacks') folder = await createShaderpacksFolder({ ...config, version });
       const error = await shell.openPath(folder);
       if (error) throw new Error('Windows could not open the folder.');
     },
@@ -445,7 +557,7 @@ function createWindow() {
     });
   });
   mainWindow.on('close', event => {
-    if (skinOperation || signingOut || (updates?.installing && !closingForUpdate)) event.preventDefault();
+    if (skinOperation || modOperation || signingOut || (updates?.installing && !closingForUpdate)) event.preventDefault();
     if (job?.running) {
       event.preventDefault();
       mainWindow.hide();
@@ -468,6 +580,13 @@ async function initialize() {
   hasUpdateLog = await fileExists(updateLogPath(app.getPath('userData'))).catch(() => false);
   configFile = path.join(app.getPath('userData'), 'settings.json');
   accountFile = path.join(app.getPath('userData'), 'account.enc');
+  if (safeStorage.isEncryptionAvailable()) {
+    try {
+      curseForgeKey = safeStorage.decryptString(await fs.readFile(curseKeyPath()));
+    } catch {
+      curseForgeKey = '';
+    }
+  }
   skinLibrary = createSkinLibrary(app.getPath('userData'), png => nativeImage.createFromBuffer(png).toPNG());
   runtimeRoot = path.join(app.getPath('userData'), 'minecraft-runtime');
   await fs.mkdir(runtimeRoot, { recursive: true });
@@ -515,7 +634,7 @@ async function initialize() {
     if (build.updatePublicKey) {
       const { autoUpdater } = require('electron-updater');
       configureSignedUpdates(autoUpdater, build.githubRepository, build.updatePublicKey);
-      const canUpdate = () => !job && !login && !skinOperation && !signingOut && !finishingPreviousUpdate;
+      const canUpdate = () => !job && !login && !skinOperation && !modOperation && !signingOut && !finishingPreviousUpdate;
       updates = createUpdates(autoUpdater, canUpdate, showUpdate, openLauncherUpdate);
       showUpdate({ kind: 'idle', text: 'Check for new versions of XLDF Launcher.' });
     } else {

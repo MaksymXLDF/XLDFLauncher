@@ -82,6 +82,22 @@ async function download(item, file, signal, onDownload) {
   await transfer(item, file, signal, onDownload);
 }
 
+async function fetchDownload(item, signal) {
+  const options = { signal, redirect: item.redirect, headers: item.headers };
+  if (!item.allowRedirect) return fetch(item.url, options);
+  let url = item.url;
+  for (let hop = 0; hop < 5; hop++) {
+    const response = await fetch(url, { ...options, redirect: 'manual' });
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+    const location = response.headers.get('location');
+    await response.body?.cancel();
+    const next = location && new URL(location, url).href;
+    if (!next || !item.allowRedirect(next)) throw new Error('Untrusted download redirect');
+    url = next;
+  }
+  throw new Error('Too many download redirects');
+}
+
 async function transfer(item, file, signal, onDownload) {
   await fs.mkdir(path.dirname(file), { recursive: true });
   signal.throwIfAborted();
@@ -90,7 +106,7 @@ async function transfer(item, file, signal, onDownload) {
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       const downloadSignal = requestSignal(signal, item.timeoutMs ?? 180_000);
-      const response = await fetch(item.url, { signal: downloadSignal, redirect: item.redirect });
+      const response = await fetchDownload(item, downloadSignal);
       if (!response.ok || !response.body) {
         await response.body?.cancel();
         throw new Error(`HTTP ${response.status}`);

@@ -5,7 +5,7 @@ const el = id => document.getElementById(id);
 const skinPreview = createSkinPreview(el('skin-preview'));
 const RAM_FORMAT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const ramDisplay = mb => RAM_FORMAT.format(mb / 1024) + ' GB';
-const sectionNames = { home: 'Play', skins: 'Skins', settings: 'Settings', account: 'Account', logs: 'Logs' };
+const sectionNames = { home: 'Play', mods: 'Mods', skins: 'Skins', settings: 'Settings', account: 'Account', logs: 'Logs' };
 let data;
 let noticeTimer;
 let view = 'home';
@@ -16,12 +16,15 @@ let skinsLoaded = false;
 let selectedSkinId = '';
 let previewedSkinId = '';
 let skinBusy = false;
+let activeOptifine;
+let optifineRequest = 0;
 const selectedSkin = () => savedSkins.find(skin => skin.id === selectedSkinId);
 
 const currentVersion = () => data.versions.find(version => version.id === data.config.version);
 const usesLocalProfile = () => data.config.profileMode === 'local';
 const gameActive = () => launchRequested || ['preparing', 'running'].includes(data.status.kind);
-const blocked = () => gameActive() || data.updateStatus.kind === 'installing';
+const blocked = () => gameActive() || data.modOperation || data.updateStatus.kind === 'installing';
+const modBrowser = createModBrowser(api, blocked);
 
 function supportsLoader(version, loader) {
   return loader === 'vanilla' || version.loaders.includes(loader);
@@ -102,6 +105,7 @@ function displayPage(name) {
     else nav.removeAttribute('aria-current');
   }
   el('section-name').textContent = sectionNames[name];
+  if (name === 'mods') modBrowser.open();
   if (name === 'skins' && !skinsLoaded && data && !skinBusy) {
     void act(() => withSkinControls(async () => {
       renderSkinLibrary(await api.listSkins());
@@ -165,9 +169,38 @@ function renderHome() {
 function renderModsLabel() {
   const loader = el('loader-select').value;
   const vanilla = loader === 'vanilla';
+  const optifine = loader === 'optifine';
+  const game = el('version-select').value;
   el('open-mods').disabled = vanilla;
+  el('mods-folder-title').textContent = optifine ? 'Open Shaders Folder' : 'Mods Folder';
   el('mods-version').textContent = vanilla ? 'Choose a mod loader'
-    : data.loaderNames[loader] + ' · ' + el('version-select').value;
+    : (optifine ? 'shaderpacks' : data.loaderNames[loader]) + ' · ' + game;
+  el('optifine-tools').hidden = !optifine;
+  if (optifine && (activeOptifine?.game !== game || activeOptifine?.folder !== data.config.gameDir)) {
+    refreshOptifine(game);
+  }
+}
+
+function describeOptifine(info) {
+  el('optifine-note').textContent = info.installed ? 'OptiFine is ready for Minecraft ' + info.game + '.'
+    : 'Download and import ' + (info.file || 'the matching official installer JAR') + '.';
+}
+
+function refreshOptifine(game) {
+  const request = ++optifineRequest;
+  const folder = data.config.gameDir;
+  activeOptifine = { game, folder, installed: false };
+  el('optifine-note').textContent = 'Checking the OptiFine installer…';
+  renderControls();
+  void api.optifineDetails(game).then(info => {
+    if (request !== optifineRequest) return;
+    activeOptifine = { game, folder, ...info };
+    describeOptifine(activeOptifine);
+    renderControls();
+  }).catch(error => {
+    if (request !== optifineRequest) return;
+    el('optifine-note').textContent = String(error.message || error);
+  });
 }
 
 function renderStatus(status) {
@@ -193,7 +226,10 @@ function renderControls() {
   for (const id of ['version-select', 'nickname', 'loader-select', 'ram', 'browse-game', 'browse-java',
     'reset-java', 'custom-resolution', 'fullscreen', 'hide-on-launch', 'save-settings']) el(id).disabled = disabled;
   const authPending = ['pending', 'code'].includes(data.authStatus.kind);
-  el('play').disabled = disabled || authPending || skinBusy;
+  const optifineMissing = el('loader-select').value === 'optifine' && !activeOptifine?.installed;
+  el('play').disabled = disabled || authPending || skinBusy || optifineMissing;
+  el('get-optifine').disabled = disabled;
+  el('import-optifine').disabled = disabled;
   const checking = data.updateStatus.kind === 'checking';
   el('open-update-log').hidden = !data.updateStatus.hasLog;
   el('check-updates').disabled = ['disabled', 'checking', 'waiting', 'installing'].includes(data.updateStatus.kind);
@@ -206,6 +242,7 @@ function renderControls() {
   el('use-local').disabled = disabled || authPending || usesLocalProfile();
   renderResolution();
   renderSkinControls();
+  modBrowser.controls();
 }
 
 function renderAuth(auth) {
@@ -348,6 +385,7 @@ async function useProfile(profileMode) {
 
 async function ready() {
   data = await api.state();
+  modBrowser.init(data.loaderNames, data.curseForgeConnected);
   for (const [id, label] of Object.entries(data.loaderNames)) {
     const option = new Option(label, id);
     option.disabled = !data.versions.some(version => supportsLoader(version, id));
@@ -485,8 +523,16 @@ el('cancel').addEventListener('click', act(async () => {
   await api.cancel();
 }));
 el('open-folder').addEventListener('click', act(() => api.showFolder('game')));
-el('open-mods').addEventListener('click', act(() =>
-  api.showFolder('mods', el('version-select').value, el('loader-select').value)));
+el('open-mods').addEventListener('click', act(() => {
+  const loader = el('loader-select').value;
+  return api.showFolder(loader === 'optifine' ? 'shaderpacks' : 'mods', el('version-select').value, loader);
+}));
+el('get-optifine').addEventListener('click', act(() => api.openOptifineDownload(el('version-select').value)));
+el('import-optifine').addEventListener('click', act(async () => {
+  const game = el('version-select').value;
+  const result = await api.importOptifine(game);
+  if (result) refreshOptifine(game);
+}));
 el('open-log').addEventListener('click', act(() => api.showFolder('log')));
 el('sign-in').addEventListener('click', act(() => api.signIn(), 'account-message'));
 el('cancel-auth').addEventListener('click', act(() => api.cancelSignIn(), 'account-message'));
@@ -506,6 +552,12 @@ el('sign-out').addEventListener('click', act(async () => {
 }, 'account-message'));
 
 if (api) {
+  api.onModProgress(modBrowser.progress);
+  api.onModOperation(active => {
+    if (!data) return;
+    data.modOperation = active;
+    renderControls();
+  });
   api.onStatus(renderStatus);
   api.onUpdate(renderUpdate);
   api.onAuth(renderAuth);

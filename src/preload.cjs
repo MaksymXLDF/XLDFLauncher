@@ -10,6 +10,18 @@ const subscribe = (name, listener) => {
 
 contextBridge.exposeInMainWorld('xldf', {
   state: () => invoke('state'),
+  searchMods: (source, query, page) => invoke('searchMods', source, query, page),
+  installedModTargets: () => invoke('installedModTargets'),
+  modCompatibility: (source, id, loader) => invoke('modCompatibility', source, id, loader),
+  installCatalogMod: (source, id, game, loader) => invoke('installCatalogMod', source, id, game, loader),
+  setCurseForgeKey: key => invoke('setCurseForgeKey', key),
+  openCurseForgeAccess: () => invoke('openCurseForgeAccess'),
+  openModPage: (source, id, slug) => invoke('openModPage', source, id, slug),
+  optifineDetails: game => invoke('optifineDetails', game),
+  openOptifineDownload: game => invoke('openOptifineDownload', game),
+  importOptifine: game => invoke('importOptifine', game),
+  onModOperation: listener => subscribe('modOperation', listener),
+  onModProgress: listener => subscribe('modProgress', listener),
   checkUpdates: () => invoke('checkUpdates'),
   showUpdateLog: () => invoke('showUpdateLog'),
   listSkins: () => invoke('listSkins'),

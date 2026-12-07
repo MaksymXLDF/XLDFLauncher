@@ -123,7 +123,7 @@ function createSkinPreview(canvas) {
   });
   canvas.addEventListener('pointermove', event => {
     if (!model || pointer?.id !== event.pointerId) return;
-    rotate((event.clientX - pointer.x) * 0.018, (event.clientY - pointer.y) * 0.013);
+    rotate((event.clientX - pointer.x) * 0.018, (pointer.y - event.clientY) * 0.013);
     pointer.x = event.clientX;
     pointer.y = event.clientY;
   });
@@ -136,7 +136,7 @@ function createSkinPreview(canvas) {
   canvas.addEventListener('pointercancel', stop);
   canvas.addEventListener('lostpointercapture', stop);
 
-  const arrows = { ArrowLeft: [-0.22, 0], ArrowRight: [0.22, 0], ArrowUp: [0, -0.17], ArrowDown: [0, 0.17] };
+  const arrows = { ArrowLeft: [-0.22, 0], ArrowRight: [0.22, 0], ArrowUp: [0, 0.17], ArrowDown: [0, -0.17] };
   canvas.addEventListener('keydown', event => {
     if (!model || (event.key !== 'Home' && !Object.hasOwn(arrows, event.key))) return;
     event.preventDefault();

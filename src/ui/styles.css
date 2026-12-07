@@ -249,3 +249,29 @@ dialog .form-footer { margin-top: 14px; }
   .skin-gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .skins-layout { gap: 12px; }
 }
+
+.optifine-tools, .catalog-connection, .catalog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.optifine-tools, .catalog-connection { justify-content: space-between; }
+.optifine-tools { margin-top: 12px; }
+.catalog-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, 170px) auto; gap: 8px; }
+.catalog-toolbar input, #curseforge-key { min-width: 0; border: 1px solid #38394b; border-radius: 8px; padding: 10px; background: #181a27; color: inherit; font: inherit; }
+.catalog-connection { margin: 9px 0; }
+.catalog-connection p { margin: 0; font-size: 12px; }
+.catalog-connection .secondary { min-height: 32px; font-size: 12px; }
+.mod-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
+.mod-result { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px; border: 1px solid #323245; background: #1b1c2a; border-radius: 10px; }
+.mod-result-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mod-result-heading { min-width: 0; }
+.mod-result-heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; margin: 0 0 3px; }
+.mod-result p { color: #aaa6bc; font-size: 12px; line-height: 1.4; margin: 0; overflow-wrap: anywhere; }
+.mod-result-icon { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; background: #28243a; border-radius: 8px; color: #d1baff; }
+.mod-result-icon img { width: 100%; height: 100%; object-fit: contain; border-radius: 8px; }
+.mod-result .catalog-actions { margin-top: auto; }
+.mod-result .secondary { min-height: 33px; font-size: 12px; }
+.mod-loader-groups, .mod-game-versions { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0; }
+.mod-game-versions { max-height: 260px; overflow: auto; }
+.mod-loader-groups [aria-pressed="true"], .mod-game-versions [aria-pressed="true"] { border-color: #b59ae9; background: #37304f; }
+.mod-loader-groups [aria-disabled="true"], .mod-game-versions [aria-disabled="true"] { color: #a09dad; background: #22232f; border-color: #363744; }
+#curseforge-key { width: 100%; box-sizing: border-box; }
+#mod-picker { width: min(100% - 32px, 600px); }
+@media (max-width: 760px) { .mod-results { grid-template-columns: 1fr; } }

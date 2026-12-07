@@ -1,9 +1,11 @@
 'use strict';
 
 const path = require('node:path');
+const fs = require('node:fs/promises');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { childPath, jsonRequest, requestSignal, fileExists, download } = require('./files.cjs');
+const { optifineInstaller, optifinePlan } = require('./optifine.cjs');
 const { availableLoaders, loaderNames } = require('./versions.cjs');
 
 const executables = promisify(execFile);
@@ -78,7 +80,7 @@ async function installerFile(cache, loader, artifactVersion, signal) {
   };
 }
 
-async function installLoader(loader, version, cache, java, report, signal) {
+async function installLoader(loader, version, cache, java, report, signal, config) {
   const xmcl = require('@xmcl/installer');
   const { MinecraftFolder, Version } = require('@xmcl/core');
   const minecraft = new MinecraftFolder(cache);
@@ -126,6 +128,16 @@ async function installLoader(loader, version, cache, java, report, signal) {
         minecraft, minecraftVersion: version, version: selected, side: 'client', fetch: fetchMetadata, signal,
         profileUrls: [endpoint + '/' + encodeURIComponent(selected) + '/profile/json']
       }));
+    } else if (loader === 'optifine') {
+      const installer = optifineInstaller(config);
+      if (!await fileExists(installer)) throw new Error('Import the matching OptiFine installer from the Play page first.');
+      const result = await optifinePlan(installer, version, cache, java, signal);
+      for (const task of result.plan.tasks) {
+        for (const output of task.outputs) await fs.mkdir(path.dirname(output.path), { recursive: true });
+        report('Installing OptiFine', 57, version);
+        await xmcl.executeInstallManifest({ schemaVersion: 1, tasks: [task] }, runtime, { signal, attempts: 1 });
+      }
+      id = result.version;
     } else {
       const artifactVersion = loader === 'forge' ? xmcl.resolveForgeArtifactVersion(version, loaderVersion) : loaderVersion;
       const installer = await installerFile(cache, loader, artifactVersion, signal);
@@ -136,7 +148,7 @@ async function installLoader(loader, version, cache, java, report, signal) {
       id = result.version;
     }
     const profile = await Version.parse(minecraft, id);
-    if (loader === 'fabric' || loader === 'quilt') {
+    if (loader === 'fabric' || loader === 'quilt' || loader === 'optifine') {
       report('Downloading Mod Loader Files', 58, name);
       const files = xmcl.resolveLibraryInstallFiles(profile.libraries, minecraft);
       await xmcl.executeInstallManifest({
