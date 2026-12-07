@@ -183,9 +183,12 @@ dialog .form-footer { margin-top: 14px; }
   background: radial-gradient(ellipse at 50% 45%, #403052, #221d34 66%, #1a1929);
 }
 .skin-stage canvas, .skin-card canvas { image-rendering: pixelated; }
-.skin-stage canvas { height: min(74%, 224px); width: auto; filter: drop-shadow(0 9px 12px #0e0919a0); }
-#turn-skin { position: absolute; right: 10px; bottom: 10px; min-height: 32px; padding: 4px 8px; font-size: 12px; background: #242039; }
-#turn-skin svg { height: 15px; width: 15px; }
+.skin-stage canvas { height: min(85%, 252px); width: auto; filter: drop-shadow(0 9px 12px #0e0919a0); }
+.skin-stage canvas.can-rotate { cursor: grab; touch-action: none; }
+.skin-stage canvas.rotating { cursor: grabbing; }
+#skin-rotate-tip { position: absolute; left: 12px; bottom: 17px; color: #d1c3e7; font-size: 11px; pointer-events: none; }
+#reset-skin-view { position: absolute; right: 10px; bottom: 10px; min-height: 32px; padding: 4px 8px; font-size: 12px; background: #242039; }
+#reset-skin-view svg { height: 15px; width: 15px; }
 .skin-controls, .skin-library-panel { padding: 15px; }
 .skin-controls h2 { font-size: 17px; overflow-wrap: anywhere; margin-bottom: 10px; }
 .skin-controls label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 5px; }

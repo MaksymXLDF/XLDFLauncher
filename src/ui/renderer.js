@@ -2,6 +2,7 @@
 
 const api = window.xldf;
 const el = id => document.getElementById(id);
+const skinPreview = createSkinPreview(el('skin-preview'));
 const RAM_FORMAT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const ramDisplay = mb => RAM_FORMAT.format(mb / 1024) + ' GB';
 const sectionNames = { home: 'Play', skins: 'Skins', settings: 'Settings', account: 'Account', logs: 'Logs' };
@@ -13,7 +14,7 @@ let launchRequested = false;
 let savedSkins = [];
 let skinsLoaded = false;
 let selectedSkinId = '';
-let skinBack = false;
+let previewedSkinId = '';
 let skinBusy = false;
 const selectedSkin = () => savedSkins.find(skin => skin.id === selectedSkinId);
 
@@ -244,7 +245,8 @@ function renderSkinControls() {
   el('remove-skin').disabled = busy || !skin;
   el('remove-skin').hidden = !skin;
   el('skin-model').disabled = busy || !skin || skin.height === 32;
-  el('turn-skin').disabled = busy || !skin;
+  el('reset-skin-view').disabled = busy || !skin;
+  el('skin-rotate-tip').hidden = !skin;
   el('apply-skin').disabled = busy || !skin || (signedIn && (gameActive() || loginPending));
   el('apply-skin').textContent = signedIn ? 'Apply to Minecraft Profile' : 'Save and Open Minecraft.net';
   el('skin-account-hint').textContent = signedIn
@@ -254,18 +256,18 @@ function renderSkinControls() {
 
 function renderSkinPreview() {
   const skin = selectedSkin();
-  const canvas = el('skin-preview');
-  const back = skinBack;
+  const id = skin?.id || '';
   el('skin-name').textContent = skin?.name || 'Select a skin';
   el('skin-model').value = skin?.model || 'classic';
-  el('turn-skin').setAttribute('aria-pressed', String(back));
-  el('turn-skin').title = back ? 'Show the front' : 'Show the back';
-  el('turn-skin').querySelector('span').textContent = back ? 'Back' : 'Front';
-  if (!skin) drawSkin(canvas);
-  else {
+  if (previewedSkinId !== id) {
+    previewedSkinId = id;
+    skinPreview.setSkin();
+    skinPreview.reset();
+  }
+  if (skin) {
     loadSkinImage(skin).then(image => {
-      if (selectedSkin() === skin && skinBack === back) drawSkin(canvas, skin, image, back);
-    }).catch(() => { if (selectedSkin() === skin) drawSkin(canvas); });
+      if (selectedSkin() === skin) skinPreview.setSkin(skin, image);
+    }).catch(() => { if (selectedSkin() === skin) skinPreview.setSkin(); });
   }
   for (const card of el('skin-gallery').children) {
     card.setAttribute('aria-pressed', String(card.dataset.skinId === selectedSkinId));
@@ -276,7 +278,6 @@ function renderSkinPreview() {
 function selectSkin(id) {
   if (skinBusy || data.updateStatus.kind === 'installing') return;
   selectedSkinId = id;
-  skinBack = false;
   formMessage('skin-message', '');
   renderSkinPreview();
 }
@@ -393,7 +394,6 @@ const skinAction = action => act(() => withSkinControls(action), 'skin-message')
 el('import-skin').addEventListener('click', skinAction(async () => {
   const skins = await api.importSkin();
   if (skins) {
-    skinBack = false;
     renderSkinLibrary(skins, skins[0].id);
     el('skin-gallery').scrollTop = 0;
   }
@@ -406,13 +406,9 @@ el('skin-model').addEventListener('change', skinAction(async () => {
     throw error;
   }
 }));
-el('turn-skin').addEventListener('click', () => {
-  skinBack = !skinBack;
-  renderSkinPreview();
-});
+el('reset-skin-view').addEventListener('click', skinPreview.reset);
 el('remove-skin').addEventListener('click', skinAction(async () => {
   const skins = await api.removeSkin(selectedSkinId);
-  skinBack = false;
   renderSkinLibrary(skins);
   el('import-skin').focus();
 }));
