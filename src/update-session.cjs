@@ -72,34 +72,48 @@ async function startUpdateSession(app, release) {
   const data = app.getPath('userData');
   const workerExe = path.join(runtime, 'XLDF-Updater.exe');
   let child;
+  let phase = 'Preparing the temporary updater folder';
+  let failure;
   try {
     await fs.mkdir(directory, { mode: 0o700 });
     await fs.mkdir(runtime);
     await fs.mkdir(path.join(directory, 'profile'));
-    const files = await fs.readdir(path.dirname(original));
+    phase = 'Copying the updater runtime';
+    const installed = path.dirname(original);
+    const werName = path.parse(original).name + '_wer.dll';
+    const files = await fs.readdir(installed);
+    const wer = files.find(name => name.toLowerCase() === werName.toLowerCase());
     await Promise.all([
       fs.copyFile(original, workerExe),
-      fs.cp(path.join(path.dirname(original), 'locales'), path.join(runtime, 'locales'), { recursive: true }),
+      fs.cp(path.join(installed, 'locales'), path.join(runtime, 'locales'), { recursive: true }),
       fs.cp(process.resourcesPath, path.join(runtime, 'resources'), { recursive: true }),
+      ...(wer ? [fs.copyFile(path.join(installed, wer), path.join(runtime, 'XLDF-Updater_wer.dll'))] : []),
       ...files.filter(name => RUNTIME_FILE.test(name)).map(name =>
-        fs.copyFile(path.join(path.dirname(original), name), path.join(runtime, name)))
+        fs.copyFile(path.join(installed, name), path.join(runtime, name)))
     ]);
+    phase = 'Saving the update request';
     await writeAtomic(path.join(directory, 'job.json'), JSON.stringify({
       id, original, data, parent: process.pid,
       release: { version: release.version, files: release.files, xldfSignature: release.xldfSignature }
     }));
+    phase = 'Starting XLDF-Updater.exe';
     child = await startedProcess(workerExe, ['--xldf-update-worker=' + id], { detached: true, cwd: runtime, windowsHide: false });
+    child.once('exit', (code, signal) => { failure = `Updater exited with code ${code ?? signal ?? 'unknown'}.`; });
+    phase = 'Waiting for the updater window';
     await waitUntil(async () => {
-      if (!processExists(child.pid)) throw new Error('The separate updater closed during startup.');
+      const startupError = await readJson(path.join(directory, 'worker-error.json'), null);
+      if (startupError?.message) throw new Error(startupError.message);
+      if (failure || !processExists(child.pid)) throw new Error(failure || 'The updater process stopped.');
       const ready = await readJson(path.join(directory, 'worker-ready.json'), null);
       return ready?.pid === child.pid;
-    }, 25_000, 'The updater window did not start.');
+    }, 60_000, 'The updater did not report its window ready within 60 seconds.');
+    phase = 'Saving the active update state';
     await writeAtomic(activeFile(data), JSON.stringify({ id, pid: child.pid, version: release.version }));
     child.unref();
   } catch (error) {
     child?.kill();
     await fs.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
-    throw error;
+    throw new Error(`${phase}: ${error.message}`, { cause: error });
   }
 }
 

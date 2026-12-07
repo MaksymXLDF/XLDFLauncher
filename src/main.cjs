@@ -16,12 +16,17 @@ const { DISCORD_APP_ID, createPresence } = require('./presence.cjs');
 const { createUpdates } = require('./updates.cjs');
 const { createSkinLibrary, uploadSkin } = require('./skins.cjs');
 const { configureSignedUpdates } = require('./signed-updater.cjs');
-const { startUpdateSession, announceUpdatedLauncher, cleanUpdateSession, activeUpdate, updateArgument } = require('./update-session.cjs');
+const { startUpdateSession, announceUpdatedLauncher, cleanUpdateSession, activeUpdate, updateArgument, sessionDirectory } = require('./update-session.cjs');
+
+const { updateLogPath, beginUpdateLog, appendUpdateLog } = require('./update-log.cjs');
+const { runUpdateWorker } = require('./update-worker.cjs');
+const { createUpdateWindow } = require('./update-window.cjs');
 
 const INDEX = path.join(__dirname, 'ui', 'index.html');
 const MAX_RAM = ramLimit(os.totalmem());
 const presence = createPresence();
 let mainWindow;
+let preparingUpdate;
 let config;
 let account = null;
 let clientId = '';
@@ -41,6 +46,7 @@ const selectedJava = new Set();
 let errorAtStartup = '';
 let updates;
 let closingForUpdate = false;
+let hasUpdateLog = false;
 const updateReadyId = updateArgument('update-ready');
 const updateRecoveryId = updateArgument('update-recovery');
 let finishingPreviousUpdate = Boolean(updateReadyId || updateRecoveryId);
@@ -63,8 +69,43 @@ function showAuth(value) {
 }
 
 function showUpdate(value) {
-  updateStatus = value;
+  updateStatus = { ...value, hasLog: hasUpdateLog };
   send('update', updateStatus);
+}
+
+async function openLauncherUpdate(release) {
+  const data = app.getPath('userData');
+  await beginUpdateLog(data, `XLDF Launcher ${app.getVersion()} → ${release.version}`);
+  hasUpdateLog = await fileExists(updateLogPath(data)).catch(() => false);
+  let screen;
+  let shown = false;
+  try {
+    screen = createUpdateWindow();
+    preparingUpdate = screen;
+    screen.window.once('closed', () => {
+      if (preparingUpdate === screen) preparingUpdate = undefined;
+      if (!closingForUpdate && !mainWindow.isDestroyed()) mainWindow.show();
+    });
+    await screen.show();
+    shown = true;
+    screen.advance(`Preparing to update to XLDF Launcher ${release.version}…`);
+    mainWindow.hide();
+    await startUpdateSession(app, release);
+    await appendUpdateLog(data, 'The separate updater is ready.');
+  } catch (error) {
+    await appendUpdateLog(data, error.message);
+    if (shown && !screen.window.isDestroyed()) {
+      screen.canReturn = true;
+      screen.window.setClosable(true);
+      screen.advance(message(error), undefined, true);
+    } else {
+      if (screen && !screen.window.isDestroyed()) screen.window.destroy();
+    }
+    throw error;
+  }
+  closingForUpdate = true;
+  if (!screen.window.isDestroyed()) screen.window.destroy();
+  app.quit();
 }
 
 function accountName() {
@@ -268,9 +309,18 @@ function applySkinOnWebsite(id) {
 }
 
 function registerHandlers() {
+  ipcMain.handle('xldf:open-previous-launcher', event => {
+    if (preparingUpdate?.canReturn && preparingUpdate.accepts(event)) preparingUpdate.window.close();
+  });
   const actions = {
     state: snapshot,
     checkUpdates: () => updates?.check(),
+    showUpdateLog: async () => {
+      const file = updateLogPath(app.getPath('userData'));
+      if (!await fileExists(file)) throw new Error('The launcher update log is not available yet.');
+      const error = await shell.openPath(file);
+      if (error) throw new Error('Windows could not open the update log.');
+    },
     listSkins: () => skinLibrary.list(),
     importSkin,
     setSkinModel: (id, model) => withSkinOperation(() => skinLibrary.setModel(id, model)),
@@ -386,7 +436,7 @@ function createWindow() {
   mainWindow.webContents.on('will-navigate', event => event.preventDefault());
   mainWindow.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
+    if (!preparingUpdate) mainWindow.show();
     const previousUpdate = updateReadyId ? announceUpdatedLauncher(app, updateReadyId)
       : updateRecoveryId ? cleanUpdateSession(app, updateRecoveryId) : null;
     void previousUpdate?.catch(console.error).finally(() => {
@@ -415,6 +465,7 @@ async function initialize() {
     return;
   }
   globalThis.fetch = net.fetch.bind(net);
+  hasUpdateLog = await fileExists(updateLogPath(app.getPath('userData'))).catch(() => false);
   configFile = path.join(app.getPath('userData'), 'settings.json');
   accountFile = path.join(app.getPath('userData'), 'account.enc');
   skinLibrary = createSkinLibrary(app.getPath('userData'), png => nativeImage.createFromBuffer(png).toPNG());
@@ -465,11 +516,7 @@ async function initialize() {
       const { autoUpdater } = require('electron-updater');
       configureSignedUpdates(autoUpdater, build.githubRepository, build.updatePublicKey);
       const canUpdate = () => !job && !login && !skinOperation && !signingOut && !finishingPreviousUpdate;
-      updates = createUpdates(autoUpdater, canUpdate, showUpdate, async release => {
-        await startUpdateSession(app, release);
-        closingForUpdate = true;
-        app.quit();
-      });
+      updates = createUpdates(autoUpdater, canUpdate, showUpdate, openLauncherUpdate);
       showUpdate({ kind: 'idle', text: 'Check for new versions of XLDF Launcher.' });
     } else {
       showUpdate({ kind: 'disabled', text: 'Automatic updates require a build with a trusted update key.' });
@@ -482,8 +529,9 @@ async function initialize() {
 
 const updateWorkerId = updateArgument('update-worker');
 if (updateWorkerId && app.isPackaged && process.platform === 'win32') {
-  void require('./update-worker.cjs').runUpdateWorker(app, updateWorkerId).catch(error => {
-    dialog.showErrorBox('XLDF Launcher Update', message(error));
+  void runUpdateWorker(app, updateWorkerId).catch(async error => {
+    const file = path.join(sessionDirectory(app, updateWorkerId), 'worker-error.json');
+    await writeAtomic(file, JSON.stringify({ message: message(error) })).catch(() => {});
     app.exit(1);
   });
 } else if (!app.requestSingleInstanceLock()) {
@@ -491,9 +539,10 @@ if (updateWorkerId && app.isPackaged && process.platform === 'win32') {
 } else {
   app.setAppUserModelId('com.xldf.launcher');
   app.on('second-instance', () => {
-    if (mainWindow?.isMinimized()) mainWindow.restore();
-    mainWindow?.show();
-    mainWindow?.focus();
+    const window = preparingUpdate?.window || mainWindow;
+    if (window?.isMinimized()) window.restore();
+    window?.show();
+    window?.focus();
   });
   app.on('before-quit', () => presence.stop());
   app.on('window-all-closed', () => app.quit());

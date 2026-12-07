@@ -11,6 +11,7 @@ const subscribe = (name, listener) => {
 contextBridge.exposeInMainWorld('xldf', {
   state: () => invoke('state'),
   checkUpdates: () => invoke('checkUpdates'),
+  showUpdateLog: () => invoke('showUpdateLog'),
   listSkins: () => invoke('listSkins'),
   importSkin: () => invoke('importSkin'),
   setSkinModel: (id, model) => invoke('setSkinModel', id, model),

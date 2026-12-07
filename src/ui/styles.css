@@ -163,7 +163,8 @@ dialog .form-footer { margin-top: 14px; }
 #open-previous-launcher { margin-top: 14px; }
 
 .updates-heading { flex-wrap: wrap; }
-#check-updates { min-height: 38px; font-size: 13px; }
+.updates-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.updates-actions button { min-height: 38px; font-size: 13px; }
 
 .skins-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }
 .skin-preview-panel, .skin-library-panel {

@@ -23,7 +23,7 @@ function createUpdates(updater, canInstall, publish, openUpdater) {
     publish({ kind: 'installing', text: `Opening updater for XLDF Launcher ${release.version}…` });
     task = Promise.resolve().then(() => openUpdater(release)).catch(() => {
       installing = false;
-      publish({ kind: 'error', text: 'Could not open the updater. The launcher is still available.' });
+      publish({ kind: 'error', text: 'Could not start the update. See the update log in Settings.' });
     });
     return task;
   }

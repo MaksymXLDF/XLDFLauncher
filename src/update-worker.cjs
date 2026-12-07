@@ -1,12 +1,12 @@
 'use strict';
 
-const fs = require('node:fs/promises');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { pathToFileURL } = require('node:url');
 const { setTimeout: delay } = require('node:timers/promises');
 const { readJson, writeAtomic, download } = require('./files.cjs');
 const { updateKey, verifyUpdate } = require('./update-trust.cjs');
+const { appendUpdateLog } = require('./update-log.cjs');
+const { createUpdateWindow } = require('./update-window.cjs');
 const { clearActiveUpdate, processExists, sessionDirectory, startedProcess, waitUntil } = require('./update-session.cjs');
 
 function isNewer(version, current) {
@@ -35,7 +35,7 @@ async function applyUpdate(job, config, current, directory, advance, operations 
   const release = verifyUpdate(config.githubRepository, job.release, updateKey(config.updatePublicKey));
   if (!isNewer(release.version, current)) throw new Error('The update is not newer than the installed launcher.');
   const installer = release.files[0];
-  const pathToInstaller = path.join(directory, installer.url);
+  const file = path.join(directory, installer.url);
   const url = `https://github.com/${config.githubRepository}/releases/download/v${release.version}/${installer.url}`;
 
   advance(`Downloading XLDF Launcher ${release.version}…`, 0);
@@ -44,10 +44,10 @@ async function applyUpdate(job, config, current, directory, advance, operations 
     onBytes(received, total) {
       advance(`Downloading XLDF Launcher ${release.version}…`, Math.round(90 * received / total));
     }
-  }, pathToInstaller, AbortSignal.timeout(1_850_000));
+  }, file, AbortSignal.timeout(1_850_000));
 
   advance(`Installing XLDF Launcher ${release.version}…`, 90);
-  await install(pathToInstaller, path.dirname(job.original));
+  await install(file, path.dirname(job.original));
   advance('Starting the updated launcher…', 98);
   const launched = await start(job.original, ['--xldf-update-ready=' + job.id], {
     cwd: path.dirname(job.original), detached: true, windowsHide: false
@@ -60,9 +60,12 @@ async function applyUpdate(job, config, current, directory, advance, operations 
 }
 
 async function runUpdateWorker(app, id) {
-  const { BrowserWindow, dialog, ipcMain, net } = require('electron');
+  const { ipcMain, net } = require('electron');
   const directory = sessionDirectory(app, id);
-  app.setPath('userData', path.join(directory, 'profile'));
+  const profile = path.join(directory, 'profile');
+  app.setPath('userData', profile);
+  app.setPath('sessionData', profile);
+  app.disableHardwareAcceleration();
   app.setAppUserModelId('com.xldf.launcher.updater');
   await app.whenReady();
   globalThis.fetch = net.fetch.bind(net);
@@ -70,31 +73,13 @@ async function runUpdateWorker(app, id) {
   if (!job || job.id !== id || typeof job.original !== 'string' || !path.isAbsolute(job.original)
     || path.basename(job.original).toLowerCase() !== 'xldf launcher.exe'
     || typeof job.data !== 'string' || !path.isAbsolute(job.data) || !Number.isSafeInteger(job.parent)) {
-    dialog.showErrorBox('XLDF Launcher', 'The update request could not be verified.');
-    app.exit(1);
-    return;
+    throw new Error('The update request could not be verified.');
   }
 
-  const document = path.join(__dirname, 'ui', 'updater.html');
-  const window = new BrowserWindow({
-    title: 'XLDF Launcher Update',
-    icon: path.join(__dirname, 'ui', 'icon.png'),
-    width: 740, height: 530, resizable: false, maximizable: false, closable: false,
-    backgroundColor: '#10111b', autoHideMenuBar: true, show: false,
-    webPreferences: {
-      preload: path.join(__dirname, 'update-preload.cjs'),
-      sandbox: true, contextIsolation: true, nodeIntegration: false
-    }
-  });
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  window.webContents.on('will-navigate', event => event.preventDefault());
-  const advance = (text, percent, failed = false) => {
-    if (!window.isDestroyed()) window.webContents.send('xldf:update-worker-status', { text, percent, failed });
-  };
+  const { window, show, advance, accepts } = createUpdateWindow();
   let recovery = false;
   ipcMain.handle('xldf:open-previous-launcher', async event => {
-    if (!recovery || event.sender !== window.webContents || event.senderFrame !== event.sender.mainFrame
-      || event.senderFrame.url !== pathToFileURL(document).href) return;
+    if (!recovery || !accepts(event)) return;
     const child = await startedProcess(job.original, ['--xldf-update-recovery=' + id], {
       cwd: path.dirname(job.original), detached: true, windowsHide: false
     });
@@ -105,10 +90,10 @@ async function runUpdateWorker(app, id) {
     void clearActiveUpdate(job.data, id).finally(() => app.exit(0));
   });
 
-  await window.loadFile(document);
-  window.show();
+  await show();
+  advance('Waiting for the launcher to close…');
+  await writeAtomic(path.join(directory, 'worker-ready.json'), JSON.stringify({ pid: process.pid }));
   try {
-    await writeAtomic(path.join(directory, 'worker-ready.json'), JSON.stringify({ pid: process.pid }));
     await waitUntil(() => !processExists(job.parent), 35_000, 'Close the main launcher before updating.');
     const build = await readJson(path.join(__dirname, 'build-config.json'), {});
     await applyUpdate(job, build, app.getVersion(), directory, advance);
@@ -116,6 +101,7 @@ async function runUpdateWorker(app, id) {
     await clearActiveUpdate(job.data, id);
     app.exit(0);
   } catch (error) {
+    await appendUpdateLog(job.data, `Separate updater: ${error.message}`);
     recovery = true;
     window.setClosable(true);
     advance(error.message || 'The launcher update could not finish.', undefined, true);

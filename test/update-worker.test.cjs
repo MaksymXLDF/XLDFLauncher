@@ -8,6 +8,7 @@ const os = require('node:os');
 const test = require('node:test');
 const { applyUpdate } = require('../src/update-worker.cjs');
 const { signUpdate } = require('../src/update-trust.cjs');
+const { startUpdateSession } = require('../src/update-session.cjs');
 
 test('separate updater verifies the release and reaches 100 only after the new launcher reports ready', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'xldf-updater-'));
@@ -55,4 +56,21 @@ test('separate updater verifies the release and reaches 100 only after the new l
   await assert.rejects(applyUpdate(job, config, '1.3.8', directory, advance), /not newer/);
   await assert.rejects(applyUpdate({ ...job, release: { ...release, xldfSignature: 'invalid' } },
     config, '1.3.7', directory, advance), /signature/);
+});
+
+test('an updater startup failure keeps the failing stage and the original system error', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'xldf-update-stage-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const badTemp = path.join(directory, 'not-a-directory');
+  await fs.writeFile(badTemp, '');
+  const app = {
+    getPath(name) {
+      return name === 'temp' ? badTemp : directory;
+    }
+  };
+  await assert.rejects(startUpdateSession(app, { version: '1.3.10' }), error => {
+    assert.match(error.message, /Preparing the temporary updater folder/);
+    assert.ok(['ENOENT', 'ENOTDIR'].includes(error.cause?.code));
+    return true;
+  });
 });

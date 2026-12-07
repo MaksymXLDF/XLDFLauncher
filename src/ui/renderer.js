@@ -194,6 +194,7 @@ function renderControls() {
   const authPending = ['pending', 'code'].includes(data.authStatus.kind);
   el('play').disabled = disabled || authPending || skinBusy;
   const checking = data.updateStatus.kind === 'checking';
+  el('open-update-log').hidden = !data.updateStatus.hasLog;
   el('check-updates').disabled = ['disabled', 'checking', 'waiting', 'installing'].includes(data.updateStatus.kind);
   el('check-updates').querySelector('span').textContent = checking ? 'Checking…' : 'Check for Updates';
   el('play').querySelector('span').textContent = data.status.kind === 'running' ? 'In Game'
@@ -386,6 +387,7 @@ el('finish-setup').addEventListener('click', act(async () => {
     el('finish-setup').disabled = false;
   }
 }, 'setup-message'));
+el('open-update-log').addEventListener('click', act(() => api.showUpdateLog()));
 el('check-updates').addEventListener('click', act(() => api.checkUpdates()));
 const skinAction = action => act(() => withSkinControls(action), 'skin-message');
 el('import-skin').addEventListener('click', skinAction(async () => {
