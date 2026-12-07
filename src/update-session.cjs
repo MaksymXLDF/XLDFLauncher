@@ -64,13 +64,35 @@ function startedProcess(executable, args, options = {}) {
   });
 }
 
+function runtimeFilesystem() {
+  // The packaged app.asar must stay a file when staging or removing the updater.
+  return process.versions.electron ? require('original-fs').promises : fs;
+}
+
+async function copyUpdaterRuntime(original, resources, runtime) {
+  const disk = runtimeFilesystem();
+  const installed = path.dirname(original);
+  const werName = path.parse(original).name + '_wer.dll';
+  const files = await disk.readdir(installed);
+  const wer = files.find(name => name.toLowerCase() === werName.toLowerCase());
+
+  const workerExe = path.join(runtime, 'XLDF-Updater.exe');
+  await disk.copyFile(original, workerExe);
+  if (wer) await disk.copyFile(path.join(installed, wer), path.join(runtime, 'XLDF-Updater_wer.dll'));
+  await disk.cp(path.join(installed, 'locales'), path.join(runtime, 'locales'), { recursive: true });
+  await disk.cp(resources, path.join(runtime, 'resources'), { recursive: true });
+  for (const name of files.filter(name => RUNTIME_FILE.test(name))) {
+    await disk.copyFile(path.join(installed, name), path.join(runtime, name));
+  }
+  return workerExe;
+}
+
 async function startUpdateSession(app, release) {
   const id = randomBytes(16).toString('hex');
   const directory = sessionDirectory(app, id);
   const runtime = path.join(directory, 'runtime');
   const original = app.getPath('exe');
   const data = app.getPath('userData');
-  const workerExe = path.join(runtime, 'XLDF-Updater.exe');
   let child;
   let phase = 'Preparing the temporary updater folder';
   let failure;
@@ -79,18 +101,7 @@ async function startUpdateSession(app, release) {
     await fs.mkdir(runtime);
     await fs.mkdir(path.join(directory, 'profile'));
     phase = 'Copying the updater runtime';
-    const installed = path.dirname(original);
-    const werName = path.parse(original).name + '_wer.dll';
-    const files = await fs.readdir(installed);
-    const wer = files.find(name => name.toLowerCase() === werName.toLowerCase());
-    await Promise.all([
-      fs.copyFile(original, workerExe),
-      fs.cp(path.join(installed, 'locales'), path.join(runtime, 'locales'), { recursive: true }),
-      fs.cp(process.resourcesPath, path.join(runtime, 'resources'), { recursive: true }),
-      ...(wer ? [fs.copyFile(path.join(installed, wer), path.join(runtime, 'XLDF-Updater_wer.dll'))] : []),
-      ...files.filter(name => RUNTIME_FILE.test(name)).map(name =>
-        fs.copyFile(path.join(installed, name), path.join(runtime, name)))
-    ]);
+    const workerExe = await copyUpdaterRuntime(original, process.resourcesPath, runtime);
     phase = 'Saving the update request';
     await writeAtomic(path.join(directory, 'job.json'), JSON.stringify({
       id, original, data, parent: process.pid,
@@ -112,7 +123,7 @@ async function startUpdateSession(app, release) {
     child.unref();
   } catch (error) {
     child?.kill();
-    await fs.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+    await runtimeFilesystem().rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
     throw new Error(`${phase}: ${error.message}`, { cause: error });
   }
 }
@@ -133,9 +144,9 @@ async function cleanUpdateSession(app, id, pid) {
   if (job?.original !== app.getPath('exe')) return;
   const worker = pid || (await readJson(path.join(directory, 'worker-ready.json'), null))?.pid;
   await waitUntil(() => !processExists(worker), 25_000, 'The updater is still running.');
-  await fs.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await runtimeFilesystem().rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   await clearActiveUpdate(app.getPath('userData'), id);
 }
 
-module.exports = { startUpdateSession, announceUpdatedLauncher, cleanUpdateSession, activeUpdate, clearActiveUpdate, processExists,
+module.exports = { copyUpdaterRuntime, startUpdateSession, announceUpdatedLauncher, cleanUpdateSession, activeUpdate, clearActiveUpdate, processExists,
   sessionDirectory, startedProcess, updateArgument, waitUntil };

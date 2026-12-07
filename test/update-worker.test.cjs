@@ -8,7 +8,7 @@ const os = require('node:os');
 const test = require('node:test');
 const { applyUpdate } = require('../src/update-worker.cjs');
 const { signUpdate } = require('../src/update-trust.cjs');
-const { startUpdateSession } = require('../src/update-session.cjs');
+const { copyUpdaterRuntime, startUpdateSession } = require('../src/update-session.cjs');
 
 test('separate updater verifies the release and reaches 100 only after the new launcher reports ready', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'xldf-updater-'));
@@ -73,4 +73,36 @@ test('an updater startup failure keeps the failing stage and the original system
     assert.ok(['ENOENT', 'ENOTDIR'].includes(error.cause?.code));
     return true;
   });
+});
+
+test('the updater copies its application archive and unpacked resources intact', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'xldf-update-runtime-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const installed = path.join(directory, 'Installed');
+  const runtime = path.join(directory, 'Updater');
+  const resources = path.join(installed, 'resources');
+  const unpacked = path.join(resources, 'app.asar.unpacked');
+  const original = path.join(installed, 'XLDF Launcher.exe');
+  const source = path.join(directory, 'Package');
+  const archive = path.join(resources, 'app.asar');
+  for (const folder of [unpacked, runtime, source, path.join(installed, 'locales')]) {
+    await fs.mkdir(folder, { recursive: true });
+  }
+  await fs.writeFile(path.join(source, 'package.json'), '{"version":"1.4.1"}');
+  const { createPackage, extractFile } = require('@electron/asar');
+  await createPackage(source, archive);
+  await fs.writeFile(path.join(unpacked, 'fixture.bin'), Buffer.from([1, 2, 3, 4]));
+  await fs.writeFile(path.join(installed, 'locales', 'en-US.pak'), 'locale');
+  await fs.writeFile(path.join(installed, 'XLDF Launcher_wer.dll'), 'reporter');
+  await fs.writeFile(original, 'fixture executable');
+
+  const updater = await copyUpdaterRuntime(original, resources, runtime);
+  const copy = path.join(runtime, 'resources', 'app.asar');
+  assert.equal(updater, path.join(runtime, 'XLDF-Updater.exe'));
+  assert.ok((await fs.stat(copy)).isFile());
+  assert.deepEqual(await fs.readFile(copy), await fs.readFile(archive));
+  assert.equal(JSON.parse(extractFile(copy, 'package.json')).version, '1.4.1');
+  assert.deepEqual(await fs.readFile(path.join(copy + '.unpacked', 'fixture.bin')), Buffer.from([1, 2, 3, 4]));
+  assert.equal(await fs.readFile(path.join(runtime, 'locales', 'en-US.pak'), 'utf8'), 'locale');
+  assert.equal(await fs.readFile(path.join(runtime, 'XLDF-Updater_wer.dll'), 'utf8'), 'reporter');
 });
