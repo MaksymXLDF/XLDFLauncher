@@ -8,7 +8,7 @@ const { trustedAsset } = require('./modrinth.cjs');
 const { childPath, download, fileExists } = require('./files.cjs');
 const { versions, availableLoaders, loaderNames, supportsMods, versionFolder, createModsFolder } = require('./versions.cjs');
 
-const UNAVAILABLE = 'Мод недоступний для цієї версії';
+const UNAVAILABLE = 'This mod is unavailable for this Minecraft version.';
 
 async function installedTargets(config, runtimeRoot) {
   if (!config.gameDir) return [];

@@ -7,7 +7,9 @@ const fs = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
 const { setTimeout: delay } = require('node:timers/promises');
 const { readJson, writeAtomic, fileExists } = require('./files.cjs');
-const { ramLimit, settingValues, validNickname } = require('./settings.cjs');
+const { ramLimit, settingValues, validNickname, changeNickname, NICKNAME_LIMIT } = require('./settings.cjs');
+const { language, translate } = require('./ui/locales.js');
+const { readHistory, rememberDownload } = require('./mod-history.cjs');
 const { prepareGame, privateLogPath, runGame } = require('./minecraft.cjs');
 const { beginOptionsSync } = require('./minecraft-options.cjs');
 const { beginServerSync } = require('./minecraft-servers.cjs');
@@ -36,6 +38,9 @@ let account = null;
 let clientId = '';
 let configFile;
 let accountFile;
+let historyFile;
+let modHistory = [];
+const localize = (text, values) => translate(config?.language, text, values);
 let login;
 let signingOut = false;
 let skinLibrary;
@@ -89,7 +94,7 @@ function foregroundWindow() {
 }
 
 function showLauncher() {
-  startupWindow?.advance('Запуск лаунчера...', 86);
+  startupWindow?.advance('Starting the launcher…', 86, config.language);
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.show();
     destroyStartup();
@@ -105,7 +110,7 @@ async function openLauncherUpdate(release) {
   let screen;
   let shown = false;
   try {
-    screen = createUpdateWindow();
+    screen = createUpdateWindow(config.language);
     preparingUpdate = screen;
     screen.window.once('closed', () => {
       if (preparingUpdate === screen) preparingUpdate = undefined;
@@ -116,7 +121,7 @@ async function openLauncherUpdate(release) {
     screen.advance(`Preparing to update to XLDF Launcher ${release.version}…`);
     startupWindow?.window.hide();
     mainWindow?.hide();
-    await startUpdateSession(app, release);
+    await startUpdateSession(app, release, config.language);
     await appendUpdateLog(data, 'The separate updater is ready.');
   } catch (error) {
     await appendUpdateLog(data, error.message);
@@ -157,7 +162,7 @@ function snapshot() {
     suggestedFolder: defaultFolder(), version: config.version, launcherVersion: app.getVersion(),
     versions: versions.map(version => ({ ...version, loaders: Object.keys(availableLoaders(version.id)) })),
     accountName: accountName(), accountEnabled: Boolean(clientId), status, authStatus, lastLog, errorAtStartup,
-    loaderNames, updateStatus, modOperation
+    loaderNames, updateStatus, modOperation, modHistory, nicknameLimit: NICKNAME_LIMIT
   };
 }
 
@@ -224,6 +229,7 @@ async function saveSettings(update) {
 async function launch() {
   if (job || updates?.installing || login || skinOperation || modOperation || signingOut) return;
   if (!config.gameDir) throw new Error('Choose a Minecraft folder first.');
+  if (config.profileMode === 'local' && !validNickname(config.nickname)) throw new Error('Choose or add a nickname first.');
   const launchConfig = { ...config };
   const controller = new AbortController();
   const { signal } = controller;
@@ -301,8 +307,8 @@ async function withSkinOperation(action) {
 function importSkin() {
   return withSkinOperation(async () => {
     const result = await dialog.showOpenDialog(mainWindow, {
-      title: 'Import a Minecraft skin', properties: ['openFile'],
-      filters: [{ name: 'PNG skin', extensions: ['png'] }]
+      title: localize('Import a Minecraft skin'), properties: ['openFile'],
+      filters: [{ name: localize('PNG skin'), extensions: ['png'] }]
     });
     if (result.canceled) return null;
     return skinLibrary.importSkin(result.filePaths[0]);
@@ -324,9 +330,9 @@ function applySkinOnWebsite(id) {
   return withSkinOperation(async () => {
     const skin = await skinLibrary.get(id);
     const result = await dialog.showSaveDialog(mainWindow, {
-      title: 'Save the PNG for Minecraft.net',
+      title: localize('Save the PNG for Minecraft.net'),
       defaultPath: skin.name.replace(/[<>:"/\\|?*]/g, '_') + '.png',
-      filters: [{ name: 'PNG skin', extensions: ['png'] }]
+      filters: [{ name: localize('PNG skin'), extensions: ['png'] }]
     });
     if (result.canceled) return false;
     await writeAtomic(result.filePath, Buffer.from(skin.png, 'base64'));
@@ -375,13 +381,21 @@ function registerHandlers() {
       const games = (await installedTargets(config, runtimeRoot)).filter(target => target.loader === loader).map(target => target.game);
       return games.length ? modrinth.compatibility(project, games, loader) : [];
     },
-    installCatalogMod: (id, game, loader) => withModOperation(async () => {
+    installCatalogMod: (id, game, loader, name) => withModOperation(async () => {
       const project = modrinth.identifier(id);
       await checkModTarget(loader, game);
       const signal = AbortSignal.timeout(10 * 60_000);
       const files = await resolveMods(modrinth, project, game, loader, signal);
-      return installMods({ ...config, version: game }, files, loader, signal, (file, done, total) =>
+      const installed = await installMods({ ...config, version: game }, files, loader, signal, (file, done, total) =>
         send('modProgress', { file, done, total }));
+      if (installed.installed) {
+        const title = typeof name === 'string' ? name.trim().slice(0, 150) : '';
+        modHistory = await rememberDownload(historyFile, modHistory, {
+          project, name: title || files.at(-1).filename, game, loader, timestamp: Date.now()
+        });
+        send('modDownloaded', modHistory);
+      }
+      return installed;
     }),
     checkUpdates: () => updates?.check(),
     showUpdateLog: async () => {
@@ -399,7 +413,7 @@ function registerHandlers() {
     chooseGameDir: async () => {
       if (job || updates?.installing) throw new Error('Finish the current operation first.');
       const result = await dialog.showOpenDialog(mainWindow, {
-        title: 'Choose a Minecraft folder',
+        title: localize('Choose a Minecraft folder'),
         defaultPath: config.gameDir || app.getPath('documents'),
         properties: ['openDirectory', 'createDirectory']
       });
@@ -409,7 +423,7 @@ function registerHandlers() {
       if (job || updates?.installing) throw new Error('Finish the current operation first.');
       const required = getVersion(config.version).javaMajor;
       const result = await dialog.showOpenDialog(mainWindow, {
-        title: `Choose Java ${required}`, defaultPath: config.javaPaths[required] || undefined,
+        title: localize('Choose Java {number}', { number: required }), defaultPath: config.javaPaths[required] || undefined,
         properties: ['openFile'], filters: process.platform === 'win32' ? [{ name: 'Java (java.exe)', extensions: ['exe'] }] : undefined
       });
       const executable = result.filePaths[0] || '';
@@ -420,10 +434,16 @@ function registerHandlers() {
       if (executable) selectedJava.add(executable);
       return executable;
     },
-    save: saveSettings,
+    save: update => saveSettings({ ...config, ...update, language: config.language,
+      nickname: config.nickname, nicknames: config.nicknames }),
+    setLanguage: async value => {
+      if (job || modOperation || updates?.installing) throw new Error('Finish the current operation before changing settings.');
+      await persist({ ...config, language: language(value) });
+      return config;
+    },
+    changeNickname: (action, name) => saveSettings({ ...config, ...changeNickname(config, action, name) }),
     saveOptions: async update => {
       if (!getVersion(update?.version)) throw new Error('Choose an official Minecraft release from the list.');
-      if (!validNickname(update.nickname)) throw new Error('Use 3–16 letters, numbers, or underscores in your player name.');
       const loaders = { ...config.loaders };
       if (update.loader === 'vanilla') delete loaders[update.version];
       else if (typeof update.loader === 'string' && Object.hasOwn(availableLoaders(update.version), update.loader)) {
@@ -431,7 +451,7 @@ function registerHandlers() {
       } else if (update.loader !== undefined) {
         throw new Error('Choose a compatible mod loader for this version.');
       }
-      return saveSettings({ ...config, loaders, version: update.version, nickname: update.nickname });
+      return saveSettings({ ...config, loaders, version: update.version });
     },
     play: launch,
     cancel: () => {
@@ -508,7 +528,7 @@ function createWindow() {
   mainWindow.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   mainWindow.once('ready-to-show', async () => {
     if (startupWindow && !preparingUpdate) {
-      startupWindow.advance('Запуск лаунчера...', 100);
+      startupWindow.advance('Starting the launcher…', 100, config.language);
       await delay(180);
     }
     if (mainWindow.isDestroyed()) return;
@@ -552,6 +572,8 @@ async function initialize(splash) {
   hasUpdateLog = await fileExists(updateLogPath(app.getPath('userData'))).catch(() => false);
   configFile = path.join(app.getPath('userData'), 'settings.json');
   accountFile = path.join(app.getPath('userData'), 'account.enc');
+  historyFile = path.join(app.getPath('userData'), 'mod-history.json');
+  modHistory = await readHistory(historyFile);
   skinLibrary = createSkinLibrary(app.getPath('userData'), png => nativeImage.createFromBuffer(png).toPNG());
   runtimeRoot = path.join(app.getPath('userData'), 'minecraft-runtime');
   await fs.mkdir(runtimeRoot, { recursive: true });
@@ -609,7 +631,7 @@ async function initialize(splash) {
   }
   registerHandlers();
   if (updates && !updateReadyId && !updateRecoveryId) {
-    startupWindow?.advance('Перевірка оновлень...', 36);
+    startupWindow?.advance('Checking for updates…', 36, config.language);
     await updates.check(() => checkStartupRelease(build.githubRepository, build.updatePublicKey,
       app.getVersion(), AbortSignal.timeout(5500)));
   }

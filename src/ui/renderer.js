@@ -3,14 +3,20 @@
 const api = window.xldf;
 const el = id => document.getElementById(id);
 const skinPreview = createSkinPreview(el('skin-preview'));
-const RAM_FORMAT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
-const ramDisplay = mb => RAM_FORMAT.format(mb / 1024) + ' GB';
+const localizer = XLDFLocale.createLocalizer(document);
+const t = localizer.text;
+const ramDisplay = mb => new Intl.NumberFormat(document.documentElement.lang, {
+  style: 'unit', unit: 'gigabyte', unitDisplay: 'short', maximumFractionDigits: 2
+}).format(mb / 1024);
 const sectionNames = { home: 'Play', mods: 'Mods', skins: 'Skins', settings: 'Settings', account: 'Account', logs: 'Logs' };
 let data;
 let noticeTimer;
 let view = 'home';
 let optionWrites = Promise.resolve();
 let launchRequested = false;
+let nicknameBusy = false;
+let languageBusy = false;
+let historyFlash;
 let savedSkins = [];
 let skinsLoaded = false;
 let selectedSkinId = '';
@@ -22,7 +28,7 @@ const currentVersion = () => data.versions.find(version => version.id === data.c
 const usesLocalProfile = () => data.config.profileMode === 'local';
 const gameActive = () => launchRequested || ['preparing', 'running'].includes(data.status.kind);
 const blocked = () => gameActive() || data.modOperation || data.updateStatus.kind === 'installing';
-const modBrowser = createModBrowser(api, blocked);
+const modBrowser = createModBrowser(api, blocked, localizer);
 
 function supportsLoader(version, loader) {
   return loader === 'vanilla' || version.loaders.includes(loader);
@@ -39,21 +45,18 @@ function renderLaunchOptions() {
   el('version-select').value = data.config.version;
   el('loader-select').value = data.config.loaders[data.config.version] || 'vanilla';
   renderVersionAvailability();
-  el('nickname').value = usesLocalProfile() ? data.config.nickname : data.accountName;
-  el('nickname').readOnly = !usesLocalProfile();
-  el('nickname-hint').textContent = usesLocalProfile()
-    ? 'Name used for local play.'
-    : 'Name from your Minecraft profile.';
+  renderNicknames();
+  el('nickname-hint').textContent = t(usesLocalProfile()
+    ? 'Name used for local play.' : 'Name from your Minecraft profile.');
 }
 
 function saveLaunchOptions() {
   const update = {
     version: el('version-select').value,
-    nickname: usesLocalProfile() ? el('nickname').value.trim() : data.config.nickname,
     loader: el('loader-select').value
   };
   const task = optionWrites.then(async () => {
-    if (update.version === data.config.version && update.nickname === data.config.nickname
+    if (update.version === data.config.version
       && update.loader === (data.config.loaders[update.version] || 'vanilla')) return;
     data.config = await api.saveOptions(update);
     renderHome();
@@ -69,14 +72,14 @@ function errorText(error) {
 }
 
 function showNotice(text) {
-  el('notice').textContent = text;
+  localizer.set(el('notice'), text);
   el('notice').hidden = false;
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => { el('notice').hidden = true; }, 6500);
 }
 
 function formMessage(id, text, error = false) {
-  el(id).textContent = text;
+  localizer.set(el(id), text);
   el(id).classList.toggle('error', error);
 }
 
@@ -103,7 +106,7 @@ function displayPage(name) {
     if (current) nav.setAttribute('aria-current', 'page');
     else nav.removeAttribute('aria-current');
   }
-  el('section-name').textContent = sectionNames[name];
+  el('section-name').textContent = t(sectionNames[name]);
   if (name === 'mods') modBrowser.open();
   if (name === 'skins' && !skinsLoaded && data && !skinBusy) {
     void act(() => withSkinControls(async () => {
@@ -126,7 +129,8 @@ function renderSettings() {
   el('ram').value = config.ramMb;
   el('ram-value').textContent = ramDisplay(config.ramMb);
   el('ram-max').textContent = ramDisplay(data.maxRamMb);
-  el('system-memory').textContent = 'Installed memory: ' + ramDisplay(data.totalRamMb);
+  el('system-memory').textContent = t('Installed memory: {amount}', { amount: ramDisplay(data.totalRamMb) });
+  el('launcher-language').value = config.language;
   el('game-dir').value = config.gameDir;
   const { javaMajor } = currentVersion();
   el('java-label').textContent = 'Java ' + javaMajor;
@@ -142,7 +146,7 @@ function renderSettings() {
 function renderUpdate(update) {
   if (!data) return;
   data.updateStatus = update;
-  el('update-settings-text').textContent = update.text;
+  el('update-settings-text').textContent = t(update.text);
   renderUpdateBanner();
   renderControls();
 }
@@ -150,18 +154,18 @@ function renderUpdate(update) {
 function renderUpdateBanner() {
   const update = data.updateStatus;
   el('update-banner').hidden = !['checking', 'waiting', 'installing', 'error'].includes(update.kind);
-  el('update-text').textContent = update.text;
+  el('update-text').textContent = t(update.text);
 }
 
 function renderHome() {
   const dir = data.config.gameDir;
-  el('home-folder').textContent = dir.split(/[\\/]/).filter(Boolean).at(-1) || 'Choose folder';
+  el('home-folder').textContent = dir.split(/[\\/]/).filter(Boolean).at(-1) || t('Choose folder');
   el('home-folder').title = dir;
   el('home-ram').textContent = ramDisplay(data.config.ramMb);
   el('hero-version').textContent = data.config.version;
-  el('hero-loader').textContent = data.loaderNames[data.config.loaders[data.config.version] || 'vanilla'];
+  el('hero-loader').textContent = t(data.loaderNames[data.config.loaders[data.config.version] || 'vanilla']);
   renderModsLabel();
-  el('identity-label').textContent = usesLocalProfile() ? data.config.nickname : data.accountName;
+  el('identity-label').textContent = (usesLocalProfile() ? data.config.nickname : data.accountName) || t('Local Profile');
   el('build-number').textContent = data.launcherVersion;
 }
 
@@ -171,8 +175,8 @@ function renderModsLabel() {
   const optifine = loader === 'optifine';
   const game = el('version-select').value;
   el('open-mods').disabled = vanilla;
-  el('mods-folder-title').textContent = optifine ? 'Open Shaders Folder' : 'Mods Folder';
-  el('mods-version').textContent = vanilla ? 'Choose a mod loader'
+  el('mods-folder-title').textContent = t(optifine ? 'Open Shaders Folder' : 'Mods Folder');
+  el('mods-version').textContent = vanilla ? t('Choose a mod loader')
     : (optifine ? 'shaderpacks' : data.loaderNames[loader]) + ' · ' + game;
 }
 
@@ -181,9 +185,9 @@ function renderStatus(status) {
   data.status = status;
   const preparing = status.kind === 'preparing';
   const percent = Math.round(status.percent);
-  el('play-status').textContent = status.title;
+  el('play-status').textContent = t(status.title);
   el('play-status').classList.toggle('error', status.kind === 'error');
-  el('play-detail').textContent = status.detail || (status.kind === 'idle' ? 'Required files download automatically.' : '');
+  el('play-detail').textContent = t(status.detail || (status.kind === 'idle' ? 'Required files download automatically.' : ''));
   el('progress-label').textContent = percent + '%';
   el('progress-label').hidden = !preparing;
   el('game-progress').hidden = !preparing;
@@ -196,22 +200,28 @@ function renderStatus(status) {
 
 function renderControls() {
   const disabled = blocked();
-  for (const id of ['version-select', 'nickname', 'loader-select', 'ram', 'browse-game', 'browse-java',
+  for (const id of ['version-select', 'loader-select', 'ram', 'browse-game', 'browse-java',
     'reset-java', 'custom-resolution', 'fullscreen', 'hide-on-launch', 'save-settings']) el(id).disabled = disabled;
   const authPending = ['pending', 'code'].includes(data.authStatus.kind);
   const selected = data.versions.find(version => version.id === el('version-select').value);
   const validProfile = selected && supportsLoader(selected, el('loader-select').value);
-  el('play').disabled = disabled || authPending || skinBusy || !data.config.gameDir || !validProfile;
+  const noNickname = usesLocalProfile() && !data.config.nickname;
+  el('play').disabled = disabled || authPending || skinBusy || nicknameBusy || !data.config.gameDir || !validProfile || noNickname;
+  el('launcher-language').disabled = disabled || languageBusy;
+  el('nickname').disabled = disabled;
+  for (const button of el('nickname-list').querySelectorAll('button')) button.disabled = disabled || nicknameBusy;
+  const full = data.config.nicknames.length >= data.nicknameLimit;
+  el('new-nickname').disabled = disabled || nicknameBusy || full;
+  el('add-nickname').disabled = disabled || nicknameBusy || full;
+  if (disabled && !el('nickname-panel').hidden) togglePanel('nickname', 'nickname-panel', false);
   const checking = data.updateStatus.kind === 'checking';
   el('open-update-log').hidden = !data.updateStatus.hasLog;
   el('check-updates').disabled = ['disabled', 'checking', 'waiting', 'installing'].includes(data.updateStatus.kind);
-  el('check-updates').querySelector('span').textContent = checking ? 'Checking…' : 'Check for Updates';
-  el('play').querySelector('span').textContent = data.status.kind === 'running' ? 'In Game'
-    : gameActive() ? 'Launching…' : 'Play';
-  el('sign-in').disabled = disabled || skinBusy || !data.accountEnabled;
-  el('sign-out').disabled = disabled || skinBusy || authPending;
-  el('use-account').disabled = disabled || authPending || !usesLocalProfile();
-  el('use-local').disabled = disabled || authPending || usesLocalProfile();
+  el('check-updates').querySelector('span').textContent = t(checking ? 'Checking…' : 'Check for Updates');
+  el('play').querySelector('span').textContent = t(data.status.kind === 'running' ? 'In Game'
+    : gameActive() ? 'Launching…' : 'Play');
+  el('download-active').hidden = !data.modOperation;
+  el('downloads-toggle').classList.toggle('is-active', Boolean(data.modOperation));
   renderResolution();
   renderSkinControls();
   modBrowser.controls();
@@ -221,26 +231,8 @@ function renderAuth(auth) {
   if (!data) return;
   data.authStatus = auth;
   if (Object.hasOwn(auth, 'accountName')) data.accountName = auth.accountName;
-  const signed = Boolean(data.accountName);
-  const pending = auth.kind === 'pending' || auth.kind === 'code';
-
-  el('account-description').textContent = signed
-    ? 'Minecraft profile: ' + data.accountName
-    : data.accountEnabled
-      ? 'Sign in with an account that owns Minecraft Java Edition.'
-      : 'This build needs an XLDF client ID with access to Minecraft Services.';
-  el('sign-in').hidden = signed || pending;
-  el('sign-out').hidden = !signed;
-  el('use-account').hidden = !signed;
-  el('cancel-auth').hidden = !pending;
-  el('device-code').hidden = auth.kind !== 'code';
-  el('code-value').textContent = auth.code || '';
-  el('auth-actions').hidden = pending;
-  if (auth.kind === 'error') formMessage('account-message', auth.text, true);
-  if (auth.kind === 'pending') formMessage('account-message', 'Waiting for a Microsoft code…');
-  if (auth.kind === 'code' || auth.kind === 'idle') formMessage('account-message', '');
-  if (auth.kind === 'success') formMessage('account-message', 'Signed in. Select Use this profile to play.');
-  renderUpdateBanner();
+  renderLaunchOptions();
+  renderHome();
   renderControls();
 }
 
@@ -257,16 +249,16 @@ function renderSkinControls() {
   el('reset-skin-view').disabled = busy || !skin;
   el('skin-rotate-tip').hidden = !skin;
   el('apply-skin').disabled = busy || !skin || (signedIn && (gameActive() || loginPending));
-  el('apply-skin').textContent = signedIn ? 'Apply to Minecraft Profile' : 'Save and Open Minecraft.net';
+  el('apply-skin').textContent = t(signedIn ? 'Apply to Minecraft Profile' : 'Save and Open Minecraft.net');
   el('skin-account-hint').textContent = signedIn
-    ? 'Apply this skin to ' + data.accountName + ' for online play.'
-    : 'Sign in on Minecraft.net with a Java Edition account to upload your skin.';
+    ? t('Apply this skin to {name} for online play.', { name: data.accountName })
+    : t('Sign in on Minecraft.net with a Java Edition account to upload your skin.');
 }
 
 function renderSkinPreview() {
   const skin = selectedSkin();
   const id = skin?.id || '';
-  el('skin-name').textContent = skin?.name || 'Select a skin';
+  el('skin-name').textContent = skin?.name || t('Select a skin');
   el('skin-model').value = skin?.model || 'classic';
   if (previewedSkinId !== id) {
     previewedSkinId = id;
@@ -334,8 +326,10 @@ function renderLog(update) {
   const log = el('log-output');
   if (update.clear) {
     log.textContent = '';
+    log.dataset.received = 'true';
     return;
   }
+  log.dataset.received = 'true';
   const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   log.textContent = (log.textContent + update.text).slice(-100_000);
   if (atEnd) log.scrollTop = log.scrollHeight;
@@ -346,17 +340,128 @@ async function browseFolder(input) {
   if (folder) el(input).value = folder;
 }
 
-async function useProfile(profileMode) {
-  await optionWrites;
-  data.config = await api.save({ ...data.config, profileMode });
+function renderNicknames() {
+  const { nickname, nicknames } = data.config;
+  el('nickname-label').textContent = (usesLocalProfile() ? nickname : data.accountName) || t('Choose a nickname');
+  el('nickname-count').textContent = nicknames.length + ' / ' + data.nicknameLimit;
+
+  const rows = nicknames.map(name => {
+    const row = document.createElement('li');
+    const select = document.createElement('button');
+    select.type = 'button';
+    select.className = 'nickname-choice';
+    select.textContent = name;
+    select.setAttribute('aria-pressed', String(usesLocalProfile() && name === nickname));
+    select.addEventListener('click', act(() => editNickname('select', name), 'nickname-message'));
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'nickname-remove';
+    remove.setAttribute('aria-label', t('Remove {name}', { name }));
+    remove.title = t('Remove {name}', { name });
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const use = document.createElementNS(icon.namespaceURI, 'use');
+    use.setAttribute('href', '#remove-icon');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.append(use);
+    remove.append(icon);
+    remove.addEventListener('click', act(() => editNickname('remove', name), 'nickname-message'));
+    row.append(select, remove);
+    return row;
+  });
+  el('nickname-list').replaceChildren(...rows);
+}
+
+async function editNickname(action, name) {
+  if (nicknameBusy || blocked()) return;
+  if (action === 'add' && !/^[a-z0-9_]{3,16}$/i.test(name)) {
+    throw new Error('Use 3–16 letters, numbers, or underscores in your player name.');
+  }
+
+  nicknameBusy = true;
+  formMessage('nickname-message', '');
+  renderControls();
+  const task = optionWrites.then(() => api.changeNickname(action, name));
+  optionWrites = task.catch(() => {});
+  try {
+    data.config = await task;
+    renderLaunchOptions();
+    renderHome();
+    if (action !== 'remove') {
+      el('new-nickname').value = '';
+      togglePanel('nickname', 'nickname-panel', false);
+      el('nickname').focus();
+    } else {
+      el('nickname').focus();
+    }
+  } finally {
+    nicknameBusy = false;
+    renderControls();
+  }
+}
+
+function renderDownloads(history) {
+  const format = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: 'short', timeStyle: 'short' });
+  el('download-empty').hidden = history.length !== 0;
+  const entries = history.map(({ name, loader, game, timestamp }) => {
+    const row = document.createElement('li');
+    const title = document.createElement('strong');
+    title.textContent = name;
+    title.title = name;
+    const detail = document.createElement('small');
+    detail.textContent = data.loaderNames[loader] + ' ' + game + ' · ' + format.format(timestamp);
+    row.append(title, detail);
+    return row;
+  });
+  el('download-list').replaceChildren(...entries);
+}
+
+function togglePanel(button, panel, visible) {
+  el(panel).hidden = !visible;
+  el(button).setAttribute('aria-expanded', String(visible));
+}
+
+function configurePanel(button, panel, widget) {
+  el(button).addEventListener('click', () => {
+    if (!data) return;
+    const open = el(panel).hidden;
+    togglePanel(button, panel, open);
+    if (open && button === 'nickname') formMessage('nickname-message', '');
+  });
+  document.addEventListener('click', event => {
+    if (!event.composedPath().includes(el(widget))) togglePanel(button, panel, false);
+  }, true);
+  el(widget).addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || el(panel).hidden) return;
+    event.preventDefault();
+    togglePanel(button, panel, false);
+    el(button).focus();
+  });
+}
+
+function applyLanguage() {
+  localizer.use(data.config.language);
+  el('section-name').textContent = t(sectionNames[view]);
+  el('ram-value').textContent = ramDisplay(Number(el('ram').value));
+  el('ram-max').textContent = ramDisplay(data.maxRamMb);
+  el('system-memory').textContent = t('Installed memory: {amount}', { amount: ramDisplay(data.totalRamMb) });
+  if (!el('log-output').dataset.received) el('log-output').textContent = t('Game output will appear here after launch.');
   renderLaunchOptions();
+  for (const option of el('loader-select').options) option.textContent = t(data.loaderNames[option.value]);
   renderHome();
-  renderAuth(data.authStatus);
-  displayPage('home');
+  renderStatus(data.status);
+  renderUpdate(data.updateStatus);
+  renderSkinPreview();
+  renderDownloads(data.modHistory);
 }
 
 async function ready() {
   data = await api.state();
+  for (const [code, name] of Object.entries(XLDFLocale.languages)) {
+    const option = new Option(name, code);
+    option.lang = code;
+    el('launcher-language').add(option);
+  }
   modBrowser.init(data.loaderNames);
   for (const [id, label] of Object.entries(data.loaderNames)) {
     const option = new Option(label, id);
@@ -366,14 +471,12 @@ async function ready() {
   for (const version of data.versions) {
     el('version-select').add(new Option(version.id, version.id));
   }
-  renderLaunchOptions();
-  renderHome();
   renderSettings();
-  renderStatus(data.status);
-  renderAuth(data.authStatus);
-  renderUpdate(data.updateStatus);
-  renderSkinPreview();
-  if (data.lastLog) el('log-output').textContent = data.lastLog;
+  if (data.lastLog) {
+    el('log-output').textContent = data.lastLog;
+    el('log-output').dataset.received = 'true';
+  }
+  applyLanguage();
   if (data.errorAtStartup) showNotice(data.errorAtStartup);
   if (!data.config.gameDir) {
     el('setup-dir').value = data.suggestedFolder;
@@ -478,9 +581,28 @@ el('loader-select').addEventListener('change', act(async () => {
   renderControls();
   await saveLaunchOptions();
 }));
-el('nickname').addEventListener('change', act(async () => {
-  if (el('nickname').reportValidity()) await saveLaunchOptions();
-}));
+configurePanel('nickname', 'nickname-panel', 'nickname-widget');
+configurePanel('downloads-toggle', 'downloads-panel', 'download-widget');
+const addNickname = act(() => editNickname('add', el('new-nickname').value.trim()), 'nickname-message');
+el('add-nickname').addEventListener('click', addNickname);
+el('new-nickname').addEventListener('keydown', event => {
+  if (event.key === 'Enter') void addNickname(event);
+});
+el('launcher-language').addEventListener('change', act(async () => {
+  const choice = el('launcher-language').value;
+  languageBusy = true;
+  renderControls();
+  try {
+    const task = optionWrites.then(() => api.setLanguage(choice));
+    optionWrites = task.catch(() => {});
+    data.config = await task;
+    applyLanguage();
+  } finally {
+    languageBusy = false;
+    el('launcher-language').value = data.config.language;
+    renderControls();
+  }
+}, 'settings-message'));
 el('play').addEventListener('click', act(async () => {
   if (!el('launch-options').reportValidity()) return;
   launchRequested = true;
@@ -504,25 +626,17 @@ el('open-mods').addEventListener('click', act(() => {
   return api.showFolder(loader === 'optifine' ? 'shaderpacks' : 'mods', el('version-select').value, loader);
 }));
 el('open-log').addEventListener('click', act(() => api.showFolder('log')));
-el('sign-in').addEventListener('click', act(() => api.signIn(), 'account-message'));
-el('cancel-auth').addEventListener('click', act(() => api.cancelSignIn(), 'account-message'));
-el('open-login').addEventListener('click', act(() => api.openLogin(), 'account-message'));
-el('copy-code').addEventListener('click', act(async () => {
-  await api.copyCode();
-  formMessage('account-message', 'Code copied');
-}, 'account-message'));
-el('use-local').addEventListener('click', act(() => useProfile('local'), 'account-message'));
-el('use-account').addEventListener('click', act(() => useProfile('microsoft'), 'account-message'));
-el('sign-out').addEventListener('click', act(async () => {
-  await optionWrites;
-  data = await api.signOut();
-  renderLaunchOptions();
-  renderAuth(data.authStatus);
-  renderHome();
-}, 'account-message'));
-
 if (api) {
   api.onModProgress(modBrowser.progress);
+  api.onModDownloaded(history => {
+    if (!data) return;
+    data.modHistory = history;
+    renderDownloads(history);
+    const button = el('downloads-toggle');
+    button.classList.add('is-complete');
+    clearTimeout(historyFlash);
+    historyFlash = setTimeout(() => button.classList.remove('is-complete'), 2400);
+  });
   api.onModOperation(active => {
     if (!data) return;
     data.modOperation = active;

@@ -8,6 +8,7 @@
   <title>XLDF Launcher</title>
   <link rel="icon" href="icon.png">
   <link rel="stylesheet" href="styles.css">
+  <script src="locales.js" defer></script>
   <script src="skin-model.js" defer></script>
   <script src="skin-preview.js" defer></script>
   <script src="mod-browser.js" defer></script>
@@ -26,6 +27,9 @@
     <symbol id="skin-icon" viewBox="0 0 24 24"><path d="m8 4-5 3 2 5 3-1v9h8v-9l3 1 2-5-5-3a4 4 0 0 1-8 0z"/></symbol>
     <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 5v5h-5M20 10a8 8 0 1 0-.6 6"/></symbol>
+    <symbol id="download-icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 17v3h14v-3"/></symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="remove-icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
     <symbol id="cube" viewBox="0 0 24 24"><path d="m12 3 8.5 4.6v8.8L12 21l-8.5-4.6V7.6L12 3zm0 9.3v8.5M3.8 7.8l8.2 4.5 8.2-4.5"/></symbol>
   </svg>
 
@@ -40,19 +44,33 @@
         <button class="nav-item" data-page="mods"><svg><use href="#cube"/></svg>Mods</button>
         <button class="nav-item" data-page="skins"><svg><use href="#skin-icon"/></svg>Skins</button>
         <button class="nav-item" data-page="settings"><svg><use href="#settings-icon"/></svg>Settings</button>
-        <button class="nav-item" data-page="account"><svg><use href="#person"/></svg>Account</button>
+        <button class="nav-item" id="account-nav" disabled><svg><use href="#person"/></svg>Account</button>
         <button class="nav-item" data-page="logs"><svg><use href="#terminal"/></svg>Logs</button>
       </nav>
       <div class="sidebar-footer">
         <button class="nav-item" id="open-folder"><svg><use href="#folder"/></svg>Minecraft Folder</button>
-        <small>XLDF Launcher <span id="build-number">1.4.3</span></small>
+        <small>XLDF Launcher <span id="build-number">1.4.4</span></small>
       </div>
     </aside>
 
     <main>
       <header class="topbar">
         <span id="section-name">Play</span>
-        <button class="identity" data-page="account"><span class="dot"></span><span id="identity-label">Local Profile</span></button>
+        <div class="topbar-actions">
+          <div class="download-widget" id="download-widget">
+            <button type="button" class="download-toggle" id="downloads-toggle" aria-label="Downloads"
+              title="Downloads" aria-expanded="false" aria-controls="downloads-panel">
+              <svg aria-hidden="true"><use href="#download-icon"/></svg>
+            </button>
+            <section id="downloads-panel" class="launcher-popover downloads-panel" aria-labelledby="downloads-heading" hidden>
+              <h2 id="downloads-heading">Recent mod downloads</h2>
+              <p id="download-active" class="download-status" role="status" hidden>Downloading a mod…</p>
+              <p id="download-empty" class="download-status">No mods downloaded yet.</p>
+              <ul id="download-list" class="download-list"></ul>
+            </section>
+          </div>
+          <span class="identity"><span class="dot"></span><span id="identity-label">Local Profile</span></span>
+        </div>
       </header>
       <div class="content">
         <div id="update-banner" class="update-banner" role="status" hidden>
@@ -70,10 +88,25 @@
             <label for="version-select">Minecraft Version
               <select id="version-select" required></select>
             </label>
-            <label for="nickname">Player Name
-              <input id="nickname" type="text" maxlength="16" minlength="3" pattern="[A-Za-z0-9_]{3,16}"
-                spellcheck="false" autocomplete="off" required aria-describedby="nickname-hint">
-            </label>
+            <div class="nickname-widget" id="nickname-widget">
+              <label for="nickname">Player Name</label>
+              <button type="button" id="nickname" class="nickname-toggle" aria-expanded="false"
+                aria-controls="nickname-panel" aria-describedby="nickname-hint">
+                <span id="nickname-label">Choose a nickname</span><svg aria-hidden="true"><use href="#chevron"/></svg>
+              </button>
+              <div id="nickname-panel" class="launcher-popover nickname-panel" aria-labelledby="nickname-heading" hidden>
+                <div class="nickname-heading"><strong id="nickname-heading">Saved nicknames</strong><span id="nickname-count"></span></div>
+                <ul id="nickname-list" class="nickname-list"></ul>
+                <div class="nickname-entry">
+                  <input type="text" id="new-nickname" maxlength="16" spellcheck="false"
+                    autocomplete="off" aria-label="New nickname" placeholder="New nickname">
+                  <button type="button" id="add-nickname" class="secondary" title="Add nickname" aria-label="Add nickname">
+                    <svg aria-hidden="true"><use href="#plus"/></svg>
+                  </button>
+                </div>
+                <small id="nickname-message" class="form-message" role="status"></small>
+              </div>
+            </div>
             <label for="loader-select">Mod Loader
               <select id="loader-select"></select>
             </label>
@@ -197,6 +230,12 @@
               <label class="toggle-row"><span>Hide launcher while playing</span><input id="hide-on-launch" type="checkbox"></label>
             </div>
             <div class="settings-card">
+              <div class="setting-heading language-setting">
+                <label for="launcher-language">Language</label>
+                <select id="launcher-language" aria-label="Launcher language"></select>
+              </div>
+            </div>
+            <div class="settings-card">
               <div class="setting-heading updates-heading">
                 <div><h2>Launcher Updates</h2><p id="update-settings-text" role="status"></p></div>
                 <div class="updates-actions">
@@ -212,36 +251,6 @@
               <p id="settings-message" class="form-message" role="status"></p>
             </div>
           </form>
-        </section>
-
-        <section class="page" id="account" hidden>
-          <div class="page-title"><h1>Account</h1><p>Choose a profile for Minecraft.</p></div>
-          <div class="settings-card">
-            <div class="setting-heading">
-              <div><h2>Microsoft</h2><p id="account-description"></p></div>
-              <span class="tile-icon"><svg><use href="#person"/></svg></span>
-            </div>
-            <div id="auth-actions" class="account-actions">
-              <button class="primary" id="sign-in">Sign in with Microsoft</button>
-              <button class="secondary" id="use-account" hidden>Use this profile</button>
-              <button class="secondary" id="sign-out" hidden>Sign Out</button>
-            </div>
-            <div id="device-code" class="device-code" hidden>
-              <p>Enter this code on the Microsoft sign-in page.</p>
-              <strong id="code-value"></strong>
-              <div class="account-actions">
-                <button class="primary" id="open-login">Open Microsoft</button>
-                <button class="secondary" id="copy-code">Copy Code</button>
-              </div>
-            </div>
-            <button class="secondary" id="cancel-auth" hidden>Cancel Sign-in</button>
-            <p id="account-message" class="form-message" role="status"></p>
-          </div>
-          <div class="settings-card">
-            <h2>Local Profile</h2>
-            <p>Play in your worlds with the name you set in the launcher.</p>
-            <button class="secondary" id="use-local">Use Local Profile</button>
-          </div>
         </section>
 
         <section class="page" id="logs" hidden>

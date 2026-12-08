@@ -1,11 +1,21 @@
 'use strict';
 
 const path = require('node:path');
+const { readFileSync } = require('node:fs');
+const { language, translate } = require('./ui/locales.js');
 const { app, BrowserWindow, dialog, screen } = require('electron');
 
 const worker = process.argv.some(argument => /^--xldf-update-worker=[a-f0-9]{32}$/.test(argument));
 
-function startupScreen() {
+function savedLanguage() {
+  try {
+    return language(JSON.parse(readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8'))?.language);
+  } catch {
+    return 'en';
+  }
+}
+
+function startupScreen(locale) {
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
   const scale = Math.min(1, (width - 40) / 900, (height - 40) / 506);
   const window = new BrowserWindow({
@@ -23,11 +33,11 @@ function startupScreen() {
     window.show();
     resolve();
   }));
-  const ready = Promise.all([painted, window.loadFile(path.join(__dirname, 'ui', 'startup.html'))]);
+  const ready = Promise.all([painted, window.loadFile(path.join(__dirname, 'ui', 'startup.html'), { query: { lang: locale } })]);
   return {
     window, ready,
-    advance(label, percent) {
-      if (!window.isDestroyed()) window.webContents.send('xldf:startup-progress', { label, percent });
+    advance(label, percent, lang = locale) {
+      if (!window.isDestroyed()) window.webContents.send('xldf:startup-progress', { label, percent, lang });
     }
   };
 }
@@ -39,6 +49,7 @@ if (worker && app.isPackaged && process.platform === 'win32') {
 } else {
   let splash;
   let launcher;
+  let locale = 'en';
   app.setAppUserModelId('com.xldf.launcher');
   app.on('second-instance', () => {
     const window = launcher?.foregroundWindow() || splash?.window;
@@ -49,12 +60,13 @@ if (worker && app.isPackaged && process.platform === 'win32') {
   });
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(async () => {
-    splash = startupScreen();
+    locale = savedLanguage();
+    splash = startupScreen(locale);
     await splash.ready;
     launcher = require('./main.cjs');
     await launcher.initialize(splash);
   }).catch(error => {
-    dialog.showErrorBox('XLDF Launcher', error.message || 'Could not start the launcher.');
+    dialog.showErrorBox('XLDF Launcher', translate(locale, 'Could not start the launcher.') + (error.message ? '\n' + error.message : ''));
     app.quit();
   });
 }

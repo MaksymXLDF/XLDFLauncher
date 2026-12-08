@@ -1,10 +1,10 @@
 'use strict';
 
-function createModBrowser(api, blocked) {
+function createModBrowser(api, blocked, localizer) {
   const el = id => document.getElementById(id);
   const browser = el('mod-results');
   const picker = el('mod-picker');
-  const unavailable = 'Мод недоступний для цієї версії';
+  const unavailable = 'This mod is unavailable for this Minecraft version.';
   let loaderNames;
   let searched = false;
   let page = 0;
@@ -21,14 +21,14 @@ function createModBrowser(api, blocked) {
     const control = document.createElement('button');
     control.type = 'button';
     control.className = 'secondary';
-    control.textContent = label;
+    localizer.set(control, label);
     control.addEventListener('click', callback);
     return control;
   }
 
   function message(id, text, isError = false) {
     const element = el(id);
-    element.textContent = text;
+    localizer.set(element, text);
     element.classList.toggle('error', isError);
   }
 
@@ -208,10 +208,10 @@ function createModBrowser(api, blocked) {
     controls();
     message('mod-install-status', 'Resolving required dependencies…');
     try {
-      const result = await api.installCatalogMod(project.id, selected.game, selected.loader);
+      const result = await api.installCatalogMod(project.id, selected.game, selected.loader, project.name);
       message('mod-install-status', result.installed
-        ? (result.dependencies ? 'Завантажено мод і усі залежності' : 'Завантажено мод')
-        : 'Мод уже встановлено');
+        ? (result.dependencies ? 'Mod and all dependencies downloaded' : 'Mod downloaded')
+        : 'Mod already installed');
       selected = undefined;
     } catch (error) {
       message('mod-install-status', readable(error), true);

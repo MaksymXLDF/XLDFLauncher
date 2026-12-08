@@ -76,7 +76,7 @@ async function runUpdateWorker(app, id) {
     throw new Error('The update request could not be verified.');
   }
 
-  const { window, show, advance, accepts } = createUpdateWindow();
+  const { window, show, advance, accepts } = createUpdateWindow(job.locale);
   let recovery = false;
   ipcMain.handle('xldf:open-previous-launcher', async event => {
     if (!recovery || !accepts(event)) return;

@@ -110,7 +110,7 @@ test('existing settings retain Java 8 and the selected version and Microsoft pro
   const microsoft = settingValues({ gameDir: folder, demo: false }, 8192);
   assert.equal(microsoft.profileMode, 'microsoft');
   assert.equal(gameFolder(microsoft), path.join(folder, 'game'));
-  const newest = settingValues({ ...old, version: '26.3', nickname: 'Max_123' }, 8192);
+  const newest = settingValues({ gameDir: folder, javaPath: oldJava, version: '26.3', nickname: 'Max_123' }, 8192);
   assert.equal(newest.nickname, 'Max_123');
   assert.equal(newest.javaPaths[25], undefined);
   assert.equal(gameFolder(newest), path.join(folder, 'instances', '26.3', 'local'));

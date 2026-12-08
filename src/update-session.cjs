@@ -87,7 +87,7 @@ async function copyUpdaterRuntime(original, resources, runtime) {
   return workerExe;
 }
 
-async function startUpdateSession(app, release) {
+async function startUpdateSession(app, release, locale) {
   const id = randomBytes(16).toString('hex');
   const directory = sessionDirectory(app, id);
   const runtime = path.join(directory, 'runtime');
@@ -104,7 +104,7 @@ async function startUpdateSession(app, release) {
     const workerExe = await copyUpdaterRuntime(original, process.resourcesPath, runtime);
     phase = 'Saving the update request';
     await writeAtomic(path.join(directory, 'job.json'), JSON.stringify({
-      id, original, data, parent: process.pid,
+      id, original, data, parent: process.pid, locale,
       release: { version: release.version, files: release.files, xldfSignature: release.xldfSignature }
     }));
     phase = 'Starting XLDF-Updater.exe';

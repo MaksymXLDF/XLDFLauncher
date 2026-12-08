@@ -3,12 +3,15 @@
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-function createUpdateWindow() {
+const { language, translate } = require('./ui/locales.js');
+
+function createUpdateWindow(value) {
+  const locale = language(value);
   const { BrowserWindow } = require('electron');
   const document = path.join(__dirname, 'ui', 'updater.html');
   const documentUrl = pathToFileURL(document).href;
   const window = new BrowserWindow({
-    title: 'XLDF Launcher Update',
+    title: translate(locale, 'XLDF Launcher Update'),
     icon: path.join(__dirname, 'ui', 'icon.png'),
     width: 740, height: 530, resizable: false, maximizable: false, closable: false,
     backgroundColor: '#10111b', autoHideMenuBar: true, show: false,
@@ -21,7 +24,7 @@ function createUpdateWindow() {
   window.webContents.on('will-navigate', event => event.preventDefault());
 
   async function show() {
-    await window.loadFile(document);
+    await window.loadFile(document, { query: { lang: locale } });
     window.show();
   }
 
