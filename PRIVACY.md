@@ -1,0 +1,25 @@
+# XLDF Launcher Privacy Policy
+
+Effective December 9, 2026. This policy covers the XLDF Launcher desktop application, maintained by [MaksymXLDF](https://github.com/MaksymXLDF). It describes the behavior of release 1.4.4 and its updater.
+
+## Data stored on your device
+
+XLDF Launcher keeps your saved nicknames, language and launch settings, local skin library, recent mod download history, and launcher and game logs on your device. Your selected Minecraft folder stores your worlds, mods, and other game files. The launcher uses these files to remember your choices, start the game, and help you troubleshoot. The project does not operate an account or analytics server for the launcher. The launcher does not automatically send your local files or logs to the maintainer.
+
+## Network connections
+
+| Service | When it is used and what it receives |
+| --- | --- |
+| GitHub | Builds with the updater enabled check the project's GitHub Releases at startup. They can download and install a newer update after verifying the signed release metadata. A manual update check in Settings uses GitHub Releases as well. GitHub also hosts the Java runtime archives the launcher may download. [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) |
+| Minecraft, Microsoft, and Xbox services | Starting a game can request the selected version's files and libraries from Mojang or Microsoft. If you use a supported Microsoft sign-in or an existing signed-in profile, Microsoft and Xbox process the requests needed to authenticate and retrieve your Minecraft profile. If Microsoft asks for your password, you enter it on Microsoft's website. The launcher can retain an encrypted session containing your Minecraft profile name and ID and a Microsoft refresh token in your local launcher data. A skin you choose to apply may be sent to Minecraft Services with your session or uploaded by you on Minecraft.net. [Microsoft Privacy Statement](https://www.microsoft.com/en-us/privacy/privacystatement) |
+| Modrinth | Opening the Mods catalog, searching, checking compatibility, or downloading a mod makes requests to Modrinth and its file hosts. Requests may include your search text, project identifiers, selected loader, and compatible or installed Minecraft version numbers used to find matching files. The launcher keeps a history of recent successful mod downloads locally. [Modrinth Privacy Policy](https://modrinth.com/legal/privacy) |
+| Discord | When the Discord desktop app is running and available, XLDF Launcher automatically sends Rich Presence information to it through a local connection. This includes menu or in-game status, the active game version and loader while playing, and a start time. Discord uses its own activity privacy settings to control who can see this status. You can prevent the local connection by closing Discord completely. [Discord Privacy Policy](https://discord.com/privacy) |
+| Java, mod loaders, and libraries | When needed for your selected game configuration, the launcher requests files from the relevant repositories. These include Eclipse Temurin archives hosted by GitHub, Fabric, Quilt, Minecraft Forge, NeoForge, OptiFine, and Maven Central. The provider receives requests for the relevant files or versions. [Eclipse Foundation Privacy Policy](https://www.eclipse.org/legal/privacy/), [OptiFine Privacy Policy](https://optifine.net/privacy), [Sonatype Privacy Policy](https://www.sonatype.com/privacy-policy) |
+
+Services that receive a network request may also receive its source IP address, request time, and standard connection information. Third-party services, mods, and multiplayer servers you use may handle data under their own terms and privacy policies.
+
+## Your choices and contact
+
+You can remove saved nicknames and imported skins in the launcher. Local settings, histories, and logs can be cleared by removing the relevant files from the launcher data folder. Uninstalling the launcher may leave its data and your Minecraft files on disk. To remove them, delete the corresponding folders after backing up any worlds you want to keep.
+
+For questions about this policy, contact the maintainer through the [XLDF Launcher GitHub issue tracker](https://github.com/MaksymXLDF/XLDFLauncher/issues). Issues are public, so keep account credentials and unredacted logs out of your post.
