@@ -10,6 +10,11 @@ const subscribe = (name, listener) => {
 
 contextBridge.exposeInMainWorld('xldf', {
   state: () => invoke('state'),
+  stats: () => invoke('stats'),
+  openPrivacy: () => invoke('openPrivacy'),
+  online: () => invoke('online'),
+  setShareOnline: enabled => invoke('setShareOnline', enabled),
+  onOnlineCounts: listener => subscribe('onlineCounts', listener),
   searchMods: (query, page) => invoke('searchMods', query, page),
   installedModTargets: () => invoke('installedModTargets'),
   modCompatibility: (id, loader) => invoke('modCompatibility', id, loader),

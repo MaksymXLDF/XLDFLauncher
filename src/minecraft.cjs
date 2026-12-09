@@ -222,7 +222,7 @@ async function prepareGame(config, profile, launcherVersion, report, signal, run
   }
 }
 
-async function runGame(prepared, accessToken, onStarted, onLog) {
+async function runGame(prepared, accessToken, onStarted, onLog, onStopped) {
   const token = accessToken === '0' ? '' : accessToken;
   if (token && !/^[!-~]{1,32768}$/.test(token)) throw new Error('The Minecraft login token is invalid.');
   await fs.mkdir(path.dirname(prepared.logFile), { recursive: true });
@@ -248,6 +248,7 @@ async function runGame(prepared, accessToken, onStarted, onLog) {
     return await new Promise((resolve, reject) => {
       child.once('spawn', onStarted);
       child.once('error', reject);
+      child.once('exit', () => { void onStopped?.(); });
       child.once('close', (code, signal) => resolve({ code, signal }));
     });
   } finally {

@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, shell, clipboard, safeStorage, net, nativeImage } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell, clipboard, safeStorage, net, nativeImage, powerMonitor } = require('electron');
 const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs/promises');
@@ -10,6 +10,8 @@ const { readJson, writeAtomic, fileExists } = require('./files.cjs');
 const { ramLimit, settingValues, validNickname, changeNickname, NICKNAME_LIMIT } = require('./settings.cjs');
 const { language, translate } = require('./ui/locales.js');
 const { readHistory, rememberDownload } = require('./mod-history.cjs');
+const { openPlayStats } = require('./play-stats.cjs');
+const { onlineOrigin, createOnline } = require('./online.cjs');
 const { prepareGame, privateLogPath, runGame } = require('./minecraft.cjs');
 const { beginOptionsSync } = require('./minecraft-options.cjs');
 const { beginServerSync } = require('./minecraft-servers.cjs');
@@ -37,8 +39,12 @@ let config;
 let account = null;
 let clientId = '';
 let configFile;
+let configWrites = Promise.resolve();
 let accountFile;
 let historyFile;
+let playStats;
+let online;
+let playCheckpoint;
 let modHistory = [];
 const localize = (text, values) => translate(config?.language, text, values);
 let login;
@@ -166,9 +172,14 @@ function snapshot() {
   };
 }
 
-async function persist(settings) {
-  await writeAtomic(configFile, JSON.stringify(settings, null, 2) + '\n');
-  config = settings;
+function persist(update) {
+  const write = configWrites.then(async () => {
+    const settings = typeof update === 'function' ? update(config) : { ...update, shareOnline: config.shareOnline };
+    await writeAtomic(configFile, JSON.stringify(settings, null, 2) + '\n');
+    config = settings;
+  });
+  configWrites = write.catch(() => {});
+  return write;
 }
 
 async function storeAccount(profile) {
@@ -226,6 +237,13 @@ async function saveSettings(update) {
   return config;
 }
 
+function stopSession() {
+  if (job) job.playing = false;
+  clearInterval(playCheckpoint);
+  void online.game(false);
+  return playStats.stop();
+}
+
 async function launch() {
   if (job || updates?.installing || login || skinOperation || modOperation || signingOut) return;
   if (!config.gameDir) throw new Error('Choose a Minecraft folder first.');
@@ -266,12 +284,19 @@ async function launch() {
       beginServerSync(launchConfig, prepared.game).catch(error => syncError('servers', error))
     ]);
     signal.throwIfAborted();
+    let savedSession;
     const result = await runGame(prepared, profile.accessToken, () => {
       job.running = true;
+      job.playing = true;
+      playStats.start();
+      playCheckpoint = setInterval(() => playStats.checkpoint(), 30_000);
+      playCheckpoint.unref();
+      void online.game(true);
       presence.update(launchConfig.version, loaderNames[prepared.loader]);
       showStatus('running', 'Minecraft is running', label, 100);
       if (launchConfig.hideOnLaunch) mainWindow?.hide();
-    }, log);
+    }, log, () => { savedSession = stopSession(); });
+    await (savedSession ?? stopSession());
     await Promise.all([
       saveOptions?.().catch(error => syncError('settings', error)),
       saveServers?.().catch(error => syncError('servers', error))
@@ -282,6 +307,7 @@ async function launch() {
     }
     showStatus('idle', 'Minecraft closed');
   } catch (error) {
+    await stopSession();
     await prepared?.cleanup().catch(() => {});
     if (signal.aborted && !job.running) showStatus('idle', 'Launch cancelled');
     else showStatus('error', 'Launch failed', message(error));
@@ -368,6 +394,15 @@ function registerHandlers() {
   });
   const actions = {
     state: snapshot,
+    stats: () => playStats.report(),
+    openPrivacy: () => shell.openExternal('https://github.com/MaksymXLDF/XLDFLauncher/blob/main/PRIVACY.md'),
+    online: async () => ({ configured: online.available, enabled: config.shareOnline, counts: await online.report() }),
+    setShareOnline: async enabled => {
+      if (typeof enabled !== 'boolean' || !online.available) return false;
+      await persist(current => ({ ...current, shareOnline: enabled }));
+      void online.enable(enabled);
+      return config.shareOnline;
+    },
     searchMods: (query, page) => modrinth.search(query, page),
     installedModTargets: () => installedTargets(config, runtimeRoot),
     openModPage: (id, slug) => {
@@ -389,6 +424,7 @@ function registerHandlers() {
       const installed = await installMods({ ...config, version: game }, files, loader, signal, (file, done, total) =>
         send('modProgress', { file, done, total }));
       if (installed.installed) {
+        await playStats.recordMods(installed.installed);
         const title = typeof name === 'string' ? name.trim().slice(0, 150) : '';
         modHistory = await rememberDownload(historyFile, modHistory, {
           project, name: title || files.at(-1).filename, game, loader, timestamp: Date.now()
@@ -573,6 +609,7 @@ async function initialize(splash) {
   configFile = path.join(app.getPath('userData'), 'settings.json');
   accountFile = path.join(app.getPath('userData'), 'account.enc');
   historyFile = path.join(app.getPath('userData'), 'mod-history.json');
+  playStats = await openPlayStats(path.join(app.getPath('userData'), 'play-stats.json'));
   modHistory = await readHistory(historyFile);
   skinLibrary = createSkinLibrary(app.getPath('userData'), png => nativeImage.createFromBuffer(png).toPNG());
   runtimeRoot = path.join(app.getPath('userData'), 'minecraft-runtime');
@@ -586,6 +623,13 @@ async function initialize(splash) {
   }
   const local = !app.isPackaged && await readJson(path.join(__dirname, 'build-config.local.json'), {});
   const build = await readJson(path.join(__dirname, 'build-config.json'), {});
+  const origin = onlineOrigin(build.onlineUrl || (!app.isPackaged && process.env.XLDF_ONLINE_URL));
+  online = createOnline(origin, counts => send('onlineCounts', counts));
+  powerMonitor.on('suspend', () => { void playStats.stop(); });
+  powerMonitor.on('resume', () => { if (job?.playing) playStats.start(); });
+  app.once('before-quit', () => { void online.enable(false); });
+  void online.enable(config.shareOnline);
+
   const candidate = [local?.clientId, process.env.XLDF_MSA_CLIENT_ID, build.clientId].find(validClientId);
   clientId = candidate || '';
   presence.configure(DISCORD_APP_ID);

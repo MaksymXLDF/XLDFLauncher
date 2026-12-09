@@ -1,12 +1,26 @@
 # XLDF Launcher Privacy Policy
 
-Effective December 9, 2026. This policy covers the XLDF Launcher desktop application, maintained by [MaksymXLDF](https://github.com/MaksymXLDF). It describes the behavior of release 1.4.4 and its updater.
+Updated December 9, 2026. This policy covers the XLDF Launcher desktop application, maintained by [MaksymXLDF](https://github.com/MaksymXLDF). It describes the behavior of release 1.4.5 and its updater.
 
 ## Data stored on your device
 
 XLDF Launcher keeps your saved nicknames, language and launch settings, local skin library, recent mod download history, and launcher and game logs on your device. Your selected Minecraft folder stores your worlds, mods, and other game files. The launcher uses these files to remember your choices, start the game, and help you troubleshoot. The project does not operate an account or analytics server for the launcher. The launcher does not automatically send your local files or logs to the maintainer.
 
+## Play statistics
+
+XLDF Launcher records the start and end times of Minecraft sessions and counts files successfully installed by its built-in Modrinth downloader, including dependencies. It uses these records to show your playtime, download charts, longest session, and most played day. Time in the launcher before Minecraft opens is excluded. Statistics stay in `play-stats.json` in the local launcher data folder. Records outside the 35-day history are removed from the statistics file when it is next saved. The launcher does not upload these records.
+
+## Launcher online count
+
+If the online service is configured for your build, the Statistics tab can request public totals for sessions in the launcher and in Minecraft. You can view the totals without joining the count. To join, switch on **Count me as online** in Statistics. This setting is off by default.
+
+While enabled, the launcher sends a randomly generated session identifier and a status indicating whether the launcher or Minecraft is open. The identifier changes on the next launcher start or after you turn sharing off and back on. The service records when the session expires and returns aggregate counts to viewers. It does not receive your nickname, Microsoft account, Minecraft version, world, playtime history, or mod download history.
+
+You can turn sharing off at any time in Statistics. Inactive sessions stop counting within six minutes of their last update and are periodically deleted from the live database. Cloudflare hosts the counter and stores active session records in D1 and processes network information, such as your IP address, to deliver requests and limit abuse. See the [Cloudflare Privacy Policy](https://www.cloudflare.com/privacypolicy/).
+
 ## Network connections
+
+When you choose to download a game, the launcher contacts the providers needed for that download, as described below. Sharing your online status is a separate choice.
 
 | Service | When it is used and what it receives |
 | --- | --- |

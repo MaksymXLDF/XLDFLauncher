@@ -352,3 +352,57 @@ dialog .form-footer { margin-top: 14px; }
   .download-toggle { transition: none; }
   .download-toggle.is-active svg { animation: none; }
 }
+
+#statistics { --stats-edge: #353149; }
+.stats-online {
+  display: grid; grid-template-columns: 1.1fr 1fr; align-items: center; gap: 20px;
+  padding: 20px 24px; border: 1px solid #4b3b69; border-radius: 14px;
+  background: radial-gradient(ellipse at 12% 0, #33254a 0, transparent 70%), #191a2a;
+}
+.stats-online h2, .stats-heading h2, .stats-highlights h2 { font-size: 16px; font-weight: 680; }
+.stats-online h2 { display: flex; align-items: center; gap: 9px; }
+.online-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #8e869e; }
+.online-dot.live { background: #7ae5ae; box-shadow: 0 0 10px #7ae5ae75; }
+.online-total { font-size: clamp(30px, 4vw, 48px); line-height: 1.2; letter-spacing: -.045em; display: block; margin: 5px 0 8px; }
+.online-breakdown { display: flex; flex-wrap: wrap; gap: 5px 14px; color: var(--muted); font-size: 12px; }
+.online-breakdown strong { color: #eee8ff; margin-right: 3px; }
+.stats-muted { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.online-preference { border-left: 1px solid #4a405c; padding-left: 20px; }
+.online-preference label { font-size: 13px; font-weight: 650; }
+.online-preference input { flex: none; }
+.online-preference > p { margin: 2px 0 4px; }
+.online-preference .form-message:empty { display: none; }
+.text-button { border: none; padding: 3px 0; color: #cfb9ff; background: transparent; font-size: 12px; text-align: left; }
+.text-button:hover { text-decoration: underline; }
+.stats-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(185px, .4fr); gap: 14px; margin-top: 20px; align-items: start; }
+.stats-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 9px; }
+.stats-periods { display: inline-flex; gap: 2px; flex-wrap: wrap; padding: 3px; border: 1px solid var(--stats-edge); border-radius: 8px; background: #141521; }
+.stats-periods button { border: 1px solid transparent; padding: 3px 7px; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.stats-periods button[aria-pressed="true"] { background: #2c2442; border-color: #554374; color: #eee4ff; }
+.stats-periods button:hover { color: #fff; }
+.stats-card { padding: 13px 15px; background: var(--panel); border: 1px solid var(--stats-edge); border-radius: 12px; }
+.stats-card h3 { margin: 0; font-size: 12px; font-weight: 650; color: #c6bed9; }
+.stats-chart { display: grid; grid-template-columns: minmax(30px, auto) minmax(0,1fr); column-gap: 7px; row-gap: 5px; margin-bottom: 10px; }
+.stats-chart-heading { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.chart-total, .stats-highlights .stats-card strong { font-size: 17px; font-weight: 650; color: #eee7ff; }
+.chart-axis, .chart-dates, .chart-readout { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chart-axis { display: flex; flex-direction: column; justify-content: space-between; text-align: right; }
+.chart-plot { position: relative; height: 102px; }
+.chart-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.chart-grid { stroke: #353145; stroke-width: 1; }
+.chart-cursor { stroke: #a395bc; stroke-dasharray: 3 3; stroke-width: 1; }
+.chart-selection { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0 !important; cursor: crosshair !important; }
+.chart-plot:focus-within { outline: 1px solid #a992ed; border-radius: 2px; }
+.chart-dates { grid-column: 2; display: flex; justify-content: space-between; }
+.chart-readout { grid-column: 2; color: #cfc1e3; min-height: 1.4em; }
+.stats-highlights { display: grid; justify-items: start; gap: 9px; }
+.stats-highlights .stats-card { width: 100%; min-height: 75px; }
+.stats-highlights .stats-card strong { display: block; margin-top: 6px; overflow-wrap: anywhere; }
+@media (max-width: 920px) {
+  .stats-grid { grid-template-columns: minmax(0,1fr) minmax(180px, .45fr); }
+  .stats-online { padding: 16px; }
+}
+@media (max-width: 760px) {
+  .stats-grid, .stats-online { grid-template-columns: 1fr; }
+  .online-preference { padding: 10px 0 0; border-left: none; border-top: 1px solid #4a405c; }
+}

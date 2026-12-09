@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { validClientId } = require('../src/account.cjs');
 const { updateKey } = require('../src/update-trust.cjs');
+const { onlineOrigin } = require('../src/online.cjs');
 
 function configureBuild(env = process.env) {
   const clientId = (env.XLDF_MSA_CLIENT_ID || '').trim();
@@ -20,7 +21,10 @@ function configureBuild(env = process.env) {
     if (env.GITHUB_REF_NAME !== expected) throw new Error(`The release tag must match the package version: ${expected}.`);
   }
 
-  const config = { clientId, githubRepository, updatePublicKey };
+  const onlineUrl = onlineOrigin(env.XLDF_ONLINE_URL);
+  if (env.XLDF_ONLINE_URL?.trim() && !onlineUrl) throw new Error('XLDF_ONLINE_URL must be an HTTPS workers.dev origin.');
+
+  const config = { clientId, githubRepository, updatePublicKey, onlineUrl };
   fs.writeFileSync(path.join(__dirname, '..', 'src', 'build-config.json'), JSON.stringify(config));
   return config;
 }

@@ -276,6 +276,33 @@ Could not start Java ({detail}). Choose a working java.exe or use automatic Java
 Java {number} is unavailable for automatic download on Windows x64.|Java {number} недоступна для автоматичного завантаження на Windows x64.|Java {number} недоступна для автоматической загрузки на Windows x64.|Java {number} nie jest dostępna do automatycznego pobrania w Windows x64.|Java {number} ist unter Windows x64 nicht automatisch verfügbar.|Java {number} n’est pas disponible en téléchargement automatique sous Windows x64.
 Sign in to Microsoft again.|Увійди в Microsoft повторно.|Войди в Microsoft повторно.|Zaloguj się ponownie w Microsoft.|Melde dich erneut bei Microsoft an.|Connecte-toi à nouveau à Microsoft.
 The Minecraft login token is invalid.|Токен входу в Minecraft недійсний.|Токен входа в Minecraft недействителен.|Token logowania do Minecrafta jest nieprawidłowy.|Das Minecraft-Anmeldetoken ist ungültig.|Le jeton de connexion Minecraft n’est pas valide.
+Statistics|Статистика|Статистика|Statystyki|Statistiken|Statistiques
+Launcher Online|Онлайн лаунчера|Онлайн лаунчера|Online w launcherze|Launcher online|En ligne sur le lanceur
+In launcher|У лаунчері|В лаунчере|W launcherze|Im Launcher|Dans le lanceur
+In Minecraft|У Minecraft|В Minecraft|W Minecrafcie|In Minecraft|Dans Minecraft
+Checking online count…|Перевірка онлайну…|Проверка онлайна…|Sprawdzanie liczby online…|Online-Zahl wird geprüft…|Vérification du nombre en ligne…
+Online counter is not configured.|Лічильник онлайну ще не налаштовано.|Счётчик онлайна ещё не настроен.|Nie skonfigurowano licznika online.|Der Online-Zähler ist nicht eingerichtet.|Le compteur en ligne n’est pas configuré.
+Online count is temporarily unavailable.|Онлайн тимчасово недоступний.|Онлайн временно недоступен.|Licznik online jest chwilowo niedostępny.|Die Online-Zahl ist vorübergehend nicht verfügbar.|Le nombre en ligne est temporairement indisponible.
+Counts active sessions from players who opted in.|Враховує активні сесії гравців, які погодилися.|Учитываются активные сеансы игроков, которые согласились.|Uwzględnia aktywne sesje graczy, którzy wyrazili zgodę.|Zählt aktive Sitzungen von Spielern mit Zustimmung.|Compte les sessions actives des joueurs qui ont donné leur accord.
+Count me as online|Враховувати мене в онлайні|Учитывать меня в онлайне|Uwzględniaj mnie w liczniku online|Mich als online zählen|Me compter en ligne
+Shares a temporary session ID and your current activity. You can turn this off anytime.|Надсилає тимчасовий ідентифікатор сесії та стан активності. Це можна вимкнути будь-коли.|Отправляет временный идентификатор сеанса и состояние активности. Можно отключить в любое время.|Przesyła tymczasowy identyfikator sesji i stan aktywności. Możesz to wyłączyć w każdej chwili.|Teilt eine temporäre Sitzungs-ID und den Aktivitätsstatus. Du kannst dies jederzeit deaktivieren.|Partage un identifiant temporaire de session et ton état d’activité. Tu peux désactiver cette option à tout moment.
+Privacy Policy|Політика конфіденційності|Политика конфиденциальности|Polityka prywatności|Datenschutzerklärung|Politique de confidentialité
+Your Statistics|Твоя статистика|Твоя статистика|Twoje statystyki|Deine Statistiken|Tes statistiques
+Chart period|Період діаграм|Период диаграмм|Zakres wykresów|Diagrammzeitraum|Période des graphiques
+24 hours|24 години|24 часа|24 godziny|24 Stunden|24 heures
+7 days|7 днів|7 дней|7 dni|7 Tage|7 jours
+30 days|30 днів|30 дней|30 dni|30 Tage|30 jours
+Minecraft Playtime|Час у Minecraft|Время в Minecraft|Czas gry w Minecrafta|Minecraft-Spielzeit|Temps de jeu dans Minecraft
+Mods Downloaded|Завантажені моди|Скачанные моды|Pobrane mody|Heruntergeladene Mods|Mods téléchargés
+Highlights|Рекорди|Рекорды|Rekordy|Bestwerte|Records
+Highlights period|Період рекордів|Период рекордов|Okres rekordów|Zeitraum für Bestwerte|Période des records
+Longest Session|Найдовша сесія|Самая долгая сессия|Najdłuższa sesja|Längste Sitzung|Session la plus longue
+Most Played Day|Найактивніший день|Самый активный день|Najaktywniejszy dzień|Aktivster Tag|Jour le plus joué
+No playtime yet|Ігрового часу ще немає|Времени игры пока нет|Brak czasu gry|Noch keine Spielzeit|Aucun temps de jeu
+Select a point on the chart|Вибери точку на графіку|Выбери точку на графике|Wybierz punkt na wykresie|Wähle einen Punkt im Diagramm|Choisis un point sur le graphique
+Could not load local statistics.|Не вдалося завантажити локальну статистику.|Не удалось загрузить локальную статистику.|Nie udało się wczytać lokalnych statystyk.|Lokale Statistiken konnten nicht geladen werden.|Impossible de charger les statistiques locales.
+Could not change online sharing.|Не вдалося змінити участь у лічильнику онлайну.|Не удалось изменить участие в счётчике онлайна.|Nie udało się zmienić udziału w liczniku online.|Die Online-Freigabe konnte nicht geändert werden.|Impossible de modifier la participation au compteur en ligne.
+Could not open the privacy policy.|Не вдалося відкрити політику конфіденційності.|Не удалось открыть политику конфиденциальности.|Nie udało się otworzyć polityki prywatności.|Die Datenschutzerklärung konnte nicht geöffnet werden.|Impossible d’ouvrir la politique de confidentialité.
 `.trim().split('\n');
   const translations = new Map();
   const patterns = [];

@@ -73,6 +73,7 @@ function settingValues(raw, maximumRam) {
     version: getVersion(stored.version)?.id || DEFAULT_VERSION,
     ...nicknameSettings(stored),
     language: language(stored.language),
+    shareOnline: stored.shareOnline === true,
     ramMb: Math.round(number(stored.ramMb, Math.min(3072, maximumRam), 1024, maximumRam) / 256) * 256,
     customResolution: stored.customResolution === true,
     width: number(stored.width, 1280, 640, 7680),

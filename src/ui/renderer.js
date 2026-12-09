@@ -8,7 +8,7 @@ const t = localizer.text;
 const ramDisplay = mb => new Intl.NumberFormat(document.documentElement.lang, {
   style: 'unit', unit: 'gigabyte', unitDisplay: 'short', maximumFractionDigits: 2
 }).format(mb / 1024);
-const sectionNames = { home: 'Play', mods: 'Mods', skins: 'Skins', settings: 'Settings', account: 'Account', logs: 'Logs' };
+const sectionNames = { home: 'Play', mods: 'Mods', skins: 'Skins', settings: 'Settings', account: 'Account', logs: 'Logs', statistics: 'Statistics' };
 let data;
 let noticeTimer;
 let view = 'home';
@@ -29,6 +29,7 @@ const usesLocalProfile = () => data.config.profileMode === 'local';
 const gameActive = () => launchRequested || ['preparing', 'running'].includes(data.status.kind);
 const blocked = () => gameActive() || data.modOperation || data.updateStatus.kind === 'installing';
 const modBrowser = createModBrowser(api, blocked, localizer);
+const statistics = createStatistics(api, localizer);
 
 function supportsLoader(version, loader) {
   return loader === 'vanilla' || version.loaders.includes(loader);
@@ -99,6 +100,7 @@ function act(callback, failure) {
 function displayPage(name) {
   if (view === name) return;
   view = name;
+  statistics.setVisible(name === 'statistics');
   for (const page of document.querySelectorAll('.page')) page.hidden = page.id !== name;
   for (const nav of document.querySelectorAll('nav [data-page]')) {
     const current = nav.dataset.page === name;
@@ -453,6 +455,7 @@ function applyLanguage() {
   renderUpdate(data.updateStatus);
   renderSkinPreview();
   renderDownloads(data.modHistory);
+  statistics.render();
 }
 
 async function ready() {

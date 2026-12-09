@@ -12,6 +12,7 @@
   <script src="skin-model.js" defer></script>
   <script src="skin-preview.js" defer></script>
   <script src="mod-browser.js" defer></script>
+  <script src="statistics.js" defer></script>
   <script src="renderer.js" defer></script>
 </head>
 <body>
@@ -30,6 +31,7 @@
     <symbol id="download-icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 17v3h14v-3"/></symbol>
     <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="remove-icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="statistics-icon" viewBox="0 0 24 24"><path d="M4 4v16h16M7 15l4-5 4 2 5-7"/></symbol>
     <symbol id="cube" viewBox="0 0 24 24"><path d="m12 3 8.5 4.6v8.8L12 21l-8.5-4.6V7.6L12 3zm0 9.3v8.5M3.8 7.8l8.2 4.5 8.2-4.5"/></symbol>
   </svg>
 
@@ -46,10 +48,11 @@
         <button class="nav-item" data-page="settings"><svg><use href="#settings-icon"/></svg>Settings</button>
         <button class="nav-item" id="account-nav" disabled><svg><use href="#person"/></svg>Account</button>
         <button class="nav-item" data-page="logs"><svg><use href="#terminal"/></svg>Logs</button>
+        <button class="nav-item" data-page="statistics"><svg><use href="#statistics-icon"/></svg>Statistics</button>
       </nav>
       <div class="sidebar-footer">
         <button class="nav-item" id="open-folder"><svg><use href="#folder"/></svg>Minecraft Folder</button>
-        <small>XLDF Launcher <span id="build-number">1.4.4</span></small>
+        <small>XLDF Launcher <span id="build-number">1.4.5</span></small>
       </div>
     </aside>
 
@@ -258,6 +261,86 @@
           <pre id="log-output" tabindex="0">Game output will appear here after launch.</pre>
           <div class="form-footer">
             <button class="secondary" id="open-log">Show Log File</button>
+          </div>
+        </section>
+        <section class="page" id="statistics" hidden>
+          <div class="page-title"><h1>Statistics</h1></div>
+          <section class="stats-online" aria-labelledby="online-title">
+            <div>
+              <h2 id="online-title"><span id="online-dot" class="online-dot" aria-hidden="true"></span><span>Launcher Online</span></h2>
+              <strong id="online-total" class="online-total">—</strong>
+              <div id="online-breakdown" class="online-breakdown" hidden>
+                <span><strong id="online-launcher"></strong> <span>In launcher</span></span>
+                <span><strong id="online-game"></strong> <span>In Minecraft</span></span>
+              </div>
+              <p id="online-status" class="stats-muted" role="status">Checking online count…</p>
+            </div>
+            <div class="online-preference">
+              <label class="toggle-row"><span>Count me as online</span><input type="checkbox" id="share-online" disabled></label>
+              <p class="stats-muted">Shares a temporary session ID and your current activity. You can turn this off anytime.</p>
+              <p id="share-online-error" class="form-message error" role="status"></p>
+              <button id="statistics-privacy" type="button" class="text-button">Privacy Policy</button>
+            </div>
+          </section>
+
+          <div class="stats-grid">
+            <section class="stats-charts" aria-labelledby="stats-personal">
+              <div class="stats-heading">
+                <h2 id="stats-personal">Your Statistics</h2>
+                <div class="stats-periods" id="chart-range" role="group" aria-label="Chart period">
+                  <button type="button" data-period="day" aria-pressed="false">24 hours</button>
+                  <button type="button" data-period="week" aria-pressed="true">7 days</button>
+                  <button type="button" data-period="month" aria-pressed="false">30 days</button>
+                </div>
+              </div>
+              <section class="stats-card stats-chart" id="play-chart" aria-labelledby="play-chart-title">
+                <div class="stats-chart-heading"><h3 id="play-chart-title">Minecraft Playtime</h3><strong class="chart-total">—</strong></div>
+                <div class="chart-axis" aria-hidden="true"></div>
+                <div class="chart-plot">
+                  <svg viewBox="0 0 300 95" preserveAspectRatio="none" aria-hidden="true">
+                    <defs><linearGradient id="play-fill" x2="0" y2="1" gradientUnits="objectBoundingBox">
+                      <stop stop-color="#b29aff" stop-opacity=".35"/><stop offset="100%" stop-color="#b29aff" stop-opacity=".02"/>
+                    </linearGradient></defs>
+                    <path class="chart-grid" d="M0 0H300M0 47.5H300M0 95H300" vector-effect="non-scaling-stroke"/>
+                    <path class="chart-area" fill="url(#play-fill)"/>
+                    <path class="chart-series" fill="none" stroke="#b29aff" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                    <line class="chart-cursor" hidden y1="0" y2="95" vector-effect="non-scaling-stroke"/>
+                  </svg>
+                  <input class="chart-selection" type="range" min="0" max="0" aria-label="Minecraft Playtime">
+                </div>
+                <div class="chart-dates" aria-hidden="true"></div>
+                <output class="chart-readout"></output>
+              </section>
+              <section class="stats-card stats-chart" id="mods-chart" aria-labelledby="mods-chart-title">
+                <div class="stats-chart-heading"><h3 id="mods-chart-title">Mods Downloaded</h3><strong class="chart-total">—</strong></div>
+                <div class="chart-axis" aria-hidden="true"></div>
+                <div class="chart-plot">
+                  <svg viewBox="0 0 300 95" preserveAspectRatio="none" aria-hidden="true">
+                    <defs><linearGradient id="mods-fill" x2="0" y2="1" gradientUnits="objectBoundingBox">
+                      <stop stop-color="#73d8c1" stop-opacity=".33"/><stop offset="100%" stop-color="#73d8c1" stop-opacity=".02"/>
+                    </linearGradient></defs>
+                    <path class="chart-grid" d="M0 0H300M0 47.5H300M0 95H300" vector-effect="non-scaling-stroke"/>
+                    <path class="chart-area" fill="url(#mods-fill)"/>
+                    <path class="chart-series" fill="none" stroke="#73d8c1" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                    <line class="chart-cursor" hidden y1="0" y2="95" vector-effect="non-scaling-stroke"/>
+                  </svg>
+                  <input class="chart-selection" type="range" min="0" max="0" aria-label="Mods Downloaded">
+                </div>
+                <div class="chart-dates" aria-hidden="true"></div>
+                <output class="chart-readout"></output>
+              </section>
+            </section>
+
+            <aside class="stats-highlights" aria-labelledby="stats-highlights">
+              <h2 id="stats-highlights">Highlights</h2>
+              <div id="highlights-range" class="stats-periods" role="group" aria-label="Highlights period">
+                <button type="button" data-period="week" aria-pressed="false">7 days</button>
+                <button type="button" data-period="month" aria-pressed="true">30 days</button>
+              </div>
+              <div class="stats-card"><h3>Longest Session</h3><strong id="stats-longest">—</strong></div>
+              <div class="stats-card"><h3>Most Played Day</h3><strong id="stats-best-day">—</strong></div>
+              <p id="statistics-error" class="form-message error" role="status"></p>
+            </aside>
           </div>
         </section>
       </div>

@@ -1,0 +1,19 @@
+{
+  "name": "xldf-launcher-online",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-09",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "d1_databases": [
+    {
+      "binding": "ONLINE_DB",
+      "database_name": "xldf-launcher-online",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "ratelimits": [
+    { "name": "ONLINE_LIMIT", "namespace_id": "14501", "simple": { "limit": 60, "period": 60 } }
+  ]
+}
