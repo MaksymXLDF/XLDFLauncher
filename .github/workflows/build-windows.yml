@@ -21,6 +21,7 @@ jobs:
       release_commit: ${{ steps.version.outputs.commit }}
       update_key: ${{ steps.version.outputs.update_key }}
     env:
+      XLDF_ONLINE_URL: ${{ vars.XLDF_ONLINE_URL }}
       XLDF_MSA_CLIENT_ID: ${{ vars.XLDF_MSA_CLIENT_ID }}
       XLDF_UPDATE_PUBLIC_KEY: ${{ secrets.XLDF_UPDATE_PRIVATE_KEY != '' && vars.XLDF_UPDATE_PUBLIC_KEY || '' }}
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
