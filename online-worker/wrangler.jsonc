@@ -9,7 +9,7 @@
     {
       "binding": "ONLINE_DB",
       "database_name": "xldf-launcher-online",
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      "database_id": "8ee86b21-573d-4979-b5f6-b27af9f16910"
     }
   ],
   "triggers": { "crons": ["*/5 * * * *"] },
