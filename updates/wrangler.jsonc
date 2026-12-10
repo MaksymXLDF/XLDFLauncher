@@ -1,0 +1,9 @@
+{
+  "name": "tryvoga-xldf-updates",
+  "compatibility_date": "2025-04-30",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public"
+  }
+}
