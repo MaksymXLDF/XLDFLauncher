@@ -11,14 +11,15 @@ const { ramLimit, settingValues, validNickname, changeNickname, NICKNAME_LIMIT }
 const { language, translate } = require('./ui/locales.js');
 const { readHistory, rememberDownload } = require('./mod-history.cjs');
 const { openPlayStats } = require('./play-stats.cjs');
-const { onlineOrigin, createOnline } = require('./online.cjs');
+const { onlineOrigin, onlineIdentity, createOnline } = require('./online.cjs');
 const { prepareGame, privateLogPath, runGame } = require('./minecraft.cjs');
 const { beginOptionsSync } = require('./minecraft-options.cjs');
 const { beginServerSync } = require('./minecraft-servers.cjs');
 const { versions, getVersion, createVersionFolders, createModsFolder, createShaderpacksFolder, supportsMods, availableLoaders, loaderNames } = require('./versions.cjs');
+const { loadCatalog, refreshCatalog } = require('./release-catalog.cjs');
 const { validClientId, signIn, renew, localProfile, LOGIN_URL } = require('./account.cjs');
 const { DISCORD_APP_ID, createPresence } = require('./presence.cjs');
-const { createUpdates } = require('./updates.cjs');
+const { createUpdates, updateDecision } = require('./updates.cjs');
 const modrinth = require('./modrinth.cjs');
 const { installedTargets, resolveMods, installMods, UNAVAILABLE } = require('./mod-downloads.cjs');
 const { createSkinLibrary, uploadSkin } = require('./skins.cjs');
@@ -109,6 +110,24 @@ function showLauncher() {
   createWindow();
 }
 
+async function askAboutUpdate(release, remaining) {
+  const window = foregroundWindow();
+  const options = {
+    type: 'info',
+    title: 'XLDF Launcher',
+    message: localize('XLDF Launcher {version} is available.', { version: release.version }),
+    detail: remaining
+      ? localize('Times you can still postpone: {count}', { count: remaining })
+      : localize('This launcher update is now required.'),
+    buttons: remaining ? [localize('Update now'), localize('Update later')] : [localize('Update now')],
+    defaultId: 0,
+    cancelId: remaining ? 1 : 0,
+    noLink: true
+  };
+  const result = await (window?.isVisible() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
+  return result.response === 0;
+}
+
 async function openLauncherUpdate(release) {
   const data = app.getPath('userData');
   await beginUpdateLog(data, `XLDF Launcher ${app.getVersion()} → ${release.version}`);
@@ -162,11 +181,15 @@ async function createGameFolders(folder) {
   await fs.mkdir(path.join(folder, 'java'), { recursive: true });
 }
 
+function releaseOptions() {
+  return versions.map(({ id, releaseDate }) => ({ id, releaseDate, loaders: Object.keys(availableLoaders(id)) }));
+}
+
 function snapshot() {
   return {
     config, maxRamMb: MAX_RAM, totalRamMb: Math.floor(os.totalmem() / 1048576),
     suggestedFolder: defaultFolder(), version: config.version, launcherVersion: app.getVersion(),
-    versions: versions.map(version => ({ ...version, loaders: Object.keys(availableLoaders(version.id)) })),
+    versions: releaseOptions(),
     accountName: accountName(), accountEnabled: Boolean(clientId), status, authStatus, lastLog, errorAtStartup,
     loaderNames, updateStatus, modOperation, modHistory, nicknameLimit: NICKNAME_LIMIT
   };
@@ -280,7 +303,7 @@ async function launch() {
     label += ' ' + loaderNames[prepared.loader];
     lastLogFile = prepared.logFile;
     const [saveOptions, saveServers] = await Promise.all([
-      beginOptionsSync(launchConfig, prepared.game).catch(error => syncError('settings', error)),
+      beginOptionsSync(launchConfig, prepared.game, prepared.worldVersion).catch(error => syncError('settings', error)),
       beginServerSync(launchConfig, prepared.game).catch(error => syncError('servers', error))
     ]);
     signal.throwIfAborted();
@@ -396,7 +419,9 @@ function registerHandlers() {
     state: snapshot,
     stats: () => playStats.report(),
     openPrivacy: () => shell.openExternal('https://github.com/MaksymXLDF/XLDFLauncher/blob/main/PRIVACY.md'),
-    online: async () => ({ configured: online.available, enabled: config.shareOnline, counts: await online.report() }),
+    online: async () => ({
+      configured: online.available, enabled: config.shareOnline, counts: await online.report(), fresh: online.fresh
+    }),
     setShareOnline: async enabled => {
       if (typeof enabled !== 'boolean' || !online.available) return false;
       await persist(current => ({ ...current, shareOnline: enabled }));
@@ -605,6 +630,11 @@ async function initialize(splash) {
     return;
   }
   globalThis.fetch = net.fetch.bind(net);
+  const catalogFile = path.join(app.getPath('userData'), 'release-catalog.json');
+  const cachedCatalog = await loadCatalog(catalogFile);
+  void refreshCatalog(catalogFile, cachedCatalog).then(changed => {
+    if (changed) send('releaseCatalog', releaseOptions());
+  }).catch(console.error);
   hasUpdateLog = await fileExists(updateLogPath(app.getPath('userData'))).catch(() => false);
   configFile = path.join(app.getPath('userData'), 'settings.json');
   accountFile = path.join(app.getPath('userData'), 'account.enc');
@@ -624,10 +654,22 @@ async function initialize(splash) {
   const local = !app.isPackaged && await readJson(path.join(__dirname, 'build-config.local.json'), {});
   const build = await readJson(path.join(__dirname, 'build-config.json'), {});
   const origin = onlineOrigin(build.onlineUrl || (!app.isPackaged && process.env.XLDF_ONLINE_URL));
-  online = createOnline(origin, counts => send('onlineCounts', counts));
+  const onlineId = origin ? await onlineIdentity(path.join(app.getPath('userData'), 'online-id.json')).catch(() => null) : null;
+  online = createOnline(origin, onlineId, counts => send('onlineCounts', counts));
   powerMonitor.on('suspend', () => { void playStats.stop(); });
   powerMonitor.on('resume', () => { if (job?.playing) playStats.start(); });
-  app.once('before-quit', () => { void online.enable(false); });
+  if (onlineId) {
+    let quitting = false;
+    let quitReady = false;
+    app.on('before-quit', event => {
+      if (quitReady || !config.shareOnline) return;
+      event.preventDefault();
+      if (quitting) return;
+      quitting = true;
+      void Promise.race([online.enable(false), delay(3500, undefined, { ref: false })])
+        .finally(() => { quitReady = true; app.quit(); });
+    });
+  }
   void online.enable(config.shareOnline);
 
   const candidate = [local?.clientId, process.env.XLDF_MSA_CLIENT_ID, build.clientId].find(validClientId);
@@ -667,7 +709,8 @@ async function initialize(splash) {
       const { autoUpdater } = require('electron-updater');
       configureSignedUpdates(autoUpdater, build.githubRepository, build.updatePublicKey);
       const canUpdate = () => !job && !login && !skinOperation && !modOperation && !signingOut && !finishingPreviousUpdate;
-      updates = createUpdates(autoUpdater, canUpdate, showUpdate, openLauncherUpdate);
+      const decide = updateDecision(path.join(app.getPath('userData'), 'update-deferrals.json'), app.getVersion(), askAboutUpdate);
+      updates = createUpdates(autoUpdater, canUpdate, showUpdate, openLauncherUpdate, decide);
       showUpdate({ kind: 'idle', text: 'Check for new versions of XLDF Launcher.' });
     } else {
       showUpdate({ kind: 'disabled', text: 'Automatic updates require a build with a trusted update key.' });

@@ -137,7 +137,8 @@ async function installLoader(loader, version, cache, java, report, signal, confi
       }
       id = result.version;
     } else {
-      const artifactVersion = loader === 'forge' ? xmcl.resolveForgeArtifactVersion(version, loaderVersion) : loaderVersion;
+      const artifactVersion = loader !== 'forge' ? loaderVersion
+        : version.startsWith('1.') ? xmcl.resolveForgeArtifactVersion(version, loaderVersion) : `${version}-${loaderVersion}`;
       const installer = await installerFile(cache, loader, artifactVersion, signal);
       const result = await install(xmcl.createModernForgeInstallWorkflow({
         id: `xldf-${loader}-${version}`, minecraft, minecraftVersion: version, installer, artifactVersion,

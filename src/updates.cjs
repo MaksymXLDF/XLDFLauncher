@@ -1,6 +1,27 @@
 'use strict';
 
-function createUpdates(updater, canInstall, publish, openUpdater) {
+const { readJson, writeAtomic } = require('./files.cjs');
+const DEFERRALS = 5;
+
+function updateDecision(file, installedVersion, prompt) {
+  return async release => {
+    const saved = await readJson(file, null).catch(error => {
+      if (!(error instanceof SyntaxError)) throw error;
+      return null;
+    });
+    const used = saved?.installedVersion === installedVersion && Number.isSafeInteger(saved.used)
+      ? Math.max(0, saved.used) : 0;
+    if (used >= DEFERRALS) {
+      await prompt(release, 0);
+      return true;
+    }
+    if (await prompt(release, DEFERRALS - used)) return true;
+    await writeAtomic(file, JSON.stringify({ installedVersion, used: used + 1 }) + '\n');
+    return false;
+  };
+}
+
+function createUpdates(updater, canInstall, publish, openUpdater, decide = async () => true) {
   let pending;
   let checking;
   let installing = false;
@@ -42,6 +63,10 @@ function createUpdates(updater, canInstall, publish, openUpdater) {
           publish({ kind: 'current', text: 'XLDF Launcher is up to date.' });
           return;
         }
+        if (!await decide(result.updateInfo)) {
+          publish({ kind: 'deferred', text: 'Launcher update postponed.' });
+          return;
+        }
         pending = result.updateInfo;
         await tryInstall();
       } catch {
@@ -54,4 +79,4 @@ function createUpdates(updater, canInstall, publish, openUpdater) {
   return { check, tryInstall, get installing() { return installing; } };
 }
 
-module.exports = { createUpdates };
+module.exports = { createUpdates, updateDecision };

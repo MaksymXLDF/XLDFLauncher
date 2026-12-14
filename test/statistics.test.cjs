@@ -6,7 +6,7 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const { openPlayStats, summarize } = require('../src/play-stats.cjs');
-const { onlineOrigin, createOnline } = require('../src/online.cjs');
+const { onlineOrigin, onlineIdentity, createOnline } = require('../src/online.cjs');
 const { settingValues } = require('../src/settings.cjs');
 
 const hour = 3_600_000;
@@ -58,30 +58,47 @@ test('stats count Minecraft runtime and new mod files, checkpoint safely, and re
   assert.deepEqual((await fs.readdir(directory)), ['stats.json']);
 });
 
-test('online participation starts opted out and sends only ephemeral ID and activity', async t => {
+test('restarting reuses the same online identity and a failed request keeps the last count', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'xldf-online-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const file = path.join(directory, 'online-id.json');
+  const identity = await onlineIdentity(file);
   const origin = 'https://xldf-launcher-online.example.workers.dev';
-  assert.equal(settingValues({}, 8192).shareOnline, false);
+  assert.equal(settingValues({}, 8192).shareOnline, true);
+  assert.equal(settingValues({ shareOnline: false }, 8192).shareOnline, false);
+  assert.equal(settingValues({}, 8192).hideOnLaunch, true);
+  assert.equal(settingValues({ hideOnLaunch: false }, 8192).hideOnLaunch, false);
   assert.equal(onlineOrigin(origin + '/'), origin);
   assert.equal(onlineOrigin(origin + '/v1/online'), '');
   assert.equal(onlineOrigin('http://test.workers.dev'), '');
   const updates = [];
   const traffic = [];
+  let fail = false;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, origin + '/v1/online');
     traffic.push({ method: options.method, body: options.body && JSON.parse(options.body) });
-    return options.method === 'DELETE' ? new Response(null, { status: 204 }) : Response.json({ launcher: 2, game: 3 });
+    if (options.method === 'DELETE') return new Response(null, { status: 204 });
+    return fail ? new Response(null, { status: 503 }) : Response.json({ launcher: 2, game: 3 });
   });
-  const online = createOnline(origin, counts => updates.push(counts));
+  const online = createOnline(origin, identity, counts => updates.push(counts));
   assert.deepEqual(await online.report(), { launcher: 2, game: 3 });
-  assert.deepEqual(traffic, [{ method: 'GET', body: undefined }]);
   await online.enable(true);
+  fail = true;
   await online.game(true);
-  await online.enable(false);
-  assert.match(traffic[1].body.id, /^[0-9a-f-]{36}$/);
-  assert.deepEqual(traffic.slice(1), [
-    { method: 'POST', body: { id: traffic[1].body.id, status: 'launcher' } },
-    { method: 'POST', body: { id: traffic[1].body.id, status: 'game' } },
-    { method: 'DELETE', body: { id: traffic[1].body.id } }
-  ]);
+  assert.deepEqual(await online.report(), { launcher: 2, game: 3 });
   assert.equal(updates.length, 2);
+  await online.enable(false);
+  fail = false;
+  const restarted = createOnline(origin, await onlineIdentity(file), () => {});
+  await restarted.enable(true);
+  await restarted.enable(false);
+  assert.match(identity, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(traffic, [
+    { method: 'GET', body: undefined },
+    { method: 'POST', body: { id: identity, status: 'launcher' } },
+    { method: 'POST', body: { id: identity, status: 'game' } },
+    { method: 'DELETE', body: { id: identity } },
+    { method: 'POST', body: { id: identity, status: 'launcher' } },
+    { method: 'DELETE', body: { id: identity } }
+  ]);
 });

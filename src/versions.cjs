@@ -8,6 +8,19 @@ const optifineCatalog = require('../version/optifine.json');
 const loaderNames = { vanilla: 'Vanilla', fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge', optifine: 'OptiFine' };
 const DEFAULT_VERSION = '1.16.5';
 const versionById = new Map(versions.map(version => [version.id, version]));
+const extraLoaders = new Map();
+
+function addCatalog(releases, loaders) {
+  for (const release of releases) {
+    if (versionById.has(release.id)) continue;
+    versionById.set(release.id, release);
+    versions.push(release);
+  }
+  versions.sort((left, right) => right.id.localeCompare(left.id, 'en', { numeric: true }));
+  for (const [id, supported] of Object.entries(loaders)) {
+    if (versionById.has(id)) extraLoaders.set(id, { ...extraLoaders.get(id), ...supported });
+  }
+}
 
 function getVersion(id) {
   return versionById.get(id);
@@ -45,8 +58,11 @@ async function createShaderpacksFolder(config) {
 }
 
 function availableLoaders(version) {
-  const loaders = loaderCatalog[version] || {};
-  return Object.hasOwn(optifineCatalog, version) ? { ...loaders, optifine: optifineCatalog[version] } : loaders;
+  return {
+    ...loaderCatalog[version],
+    ...(Object.hasOwn(optifineCatalog, version) && { optifine: optifineCatalog[version] }),
+    ...extraLoaders.get(version)
+  };
 }
 
 function gameFolder(config) {
@@ -111,5 +127,5 @@ async function createGameFolder(config) {
   return folder;
 }
 
-module.exports = { DEFAULT_VERSION, versions, getVersion, gameFolder, createGameFolder, profileFiles,
+module.exports = { DEFAULT_VERSION, versions, getVersion, addCatalog, gameFolder, createGameFolder, profileFiles,
   versionFolder, createVersionFolders, createModsFolder, createShaderpacksFolder, supportsMods, availableLoaders, loaderNames, selectedLoader };

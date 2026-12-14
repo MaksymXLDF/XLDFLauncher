@@ -73,13 +73,13 @@ function settingValues(raw, maximumRam) {
     version: getVersion(stored.version)?.id || DEFAULT_VERSION,
     ...nicknameSettings(stored),
     language: language(stored.language),
-    shareOnline: stored.shareOnline === true,
+    shareOnline: stored.shareOnline !== false,
     ramMb: Math.round(number(stored.ramMb, Math.min(3072, maximumRam), 1024, maximumRam) / 256) * 256,
     customResolution: stored.customResolution === true,
     width: number(stored.width, 1280, 640, 7680),
     height: number(stored.height, 720, 480, 4320),
     fullscreen: stored.fullscreen === true,
-    hideOnLaunch: stored.hideOnLaunch === true,
+    hideOnLaunch: stored.hideOnLaunch !== false,
     loaders,
     profileMode: useMicrosoft ? 'microsoft' : 'local'
   };

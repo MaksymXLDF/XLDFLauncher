@@ -1,6 +1,6 @@
 # XLDF Launcher Privacy Policy
 
-Updated December 9, 2026. This policy covers the XLDF Launcher desktop application, maintained by [MaksymXLDF](https://github.com/MaksymXLDF). It describes the behavior of release 1.4.5 and its updater.
+Updated December 14, 2026. This policy covers the XLDF Launcher desktop application, maintained by [MaksymXLDF](https://github.com/MaksymXLDF). It describes the behavior of release 1.4.6 and its updater.
 
 ## Data stored on your device
 
@@ -12,23 +12,23 @@ XLDF Launcher records the start and end times of Minecraft sessions and counts f
 
 ## Launcher online count
 
-If the online service is configured for your build, the Statistics tab can request public totals for sessions in the launcher and in Minecraft. You can view the totals without joining the count. To join, switch on **Count me as online** in Statistics. This setting is off by default.
+If the online service is configured for your build, the Statistics tab can request public totals for sessions in the launcher and in Minecraft. The **Count me as online** setting is on by default. You can switch it off in Statistics and still see the totals. The launcher keeps your saved choice after an update.
 
-While enabled, the launcher sends a randomly generated session identifier and a status indicating whether the launcher or Minecraft is open. The identifier changes on the next launcher start or after you turn sharing off and back on. The service records when the session expires and returns aggregate counts to viewers. It does not receive your nickname, Microsoft account, Minecraft version, world, playtime history, or mod download history.
+While enabled, the launcher sends a randomly generated installation identifier and a status indicating whether the launcher or Minecraft is open. The launcher keeps the identifier in its local data folder and reuses it after a restart so the same installation counts once. The service records when the session expires and returns aggregate counts to viewers. It does not receive your nickname, Microsoft account, Minecraft version, world, playtime history, or mod download history.
 
 You can turn sharing off at any time in Statistics. Inactive sessions stop counting within six minutes of their last update and are periodically deleted from the live database. Cloudflare hosts the counter and stores active session records in D1 and processes network information, such as your IP address, to deliver requests and limit abuse. See the [Cloudflare Privacy Policy](https://www.cloudflare.com/privacypolicy/).
 
 ## Network connections
 
-When you choose to download a game, the launcher contacts the providers needed for that download, as described below. Sharing your online status is a separate choice.
+When you choose to download a game, the launcher contacts the providers needed for that download, as described below. The Statistics tab controls whether your launcher contributes to the public online count.
 
 | Service | When it is used and what it receives |
 | --- | --- |
 | GitHub | Builds with the updater enabled check the project's GitHub Releases at startup. They can download and install a newer update after verifying the signed release metadata. A manual update check in Settings uses GitHub Releases as well. GitHub also hosts the Java runtime archives the launcher may download. [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) |
-| Minecraft, Microsoft, and Xbox services | Starting a game can request the selected version's files and libraries from Mojang or Microsoft. If you use a supported Microsoft sign-in or an existing signed-in profile, Microsoft and Xbox process the requests needed to authenticate and retrieve your Minecraft profile. If Microsoft asks for your password, you enter it on Microsoft's website. The launcher can retain an encrypted session containing your Minecraft profile name and ID and a Microsoft refresh token in your local launcher data. A skin you choose to apply may be sent to Minecraft Services with your session or uploaded by you on Minecraft.net. [Microsoft Privacy Statement](https://www.microsoft.com/en-us/privacy/privacystatement) |
+| Minecraft, Microsoft, and Xbox services | The launcher checks Mojang for newly released game versions at startup. Starting a game can request the selected version's files and libraries from Mojang or Microsoft. If you use a supported Microsoft sign-in or an existing signed-in profile, Microsoft and Xbox process the requests needed to authenticate and retrieve your Minecraft profile. If Microsoft asks for your password, you enter it on Microsoft's website. The launcher can retain an encrypted session containing your Minecraft profile name and ID and a Microsoft refresh token in your local launcher data. A skin you choose to apply may be sent to Minecraft Services with your session or uploaded by you on Minecraft.net. [Microsoft Privacy Statement](https://www.microsoft.com/en-us/privacy/privacystatement) |
 | Modrinth | Opening the Mods catalog, searching, checking compatibility, or downloading a mod makes requests to Modrinth and its file hosts. Requests may include your search text, project identifiers, selected loader, and compatible or installed Minecraft version numbers used to find matching files. The launcher keeps a history of recent successful mod downloads locally. [Modrinth Privacy Policy](https://modrinth.com/legal/privacy) |
 | Discord | When the Discord desktop app is running and available, XLDF Launcher automatically sends Rich Presence information to it through a local connection. This includes menu or in-game status, the active game version and loader while playing, and a start time. Discord uses its own activity privacy settings to control who can see this status. You can prevent the local connection by closing Discord completely. [Discord Privacy Policy](https://discord.com/privacy) |
-| Java, mod loaders, and libraries | When needed for your selected game configuration, the launcher requests files from the relevant repositories. These include Eclipse Temurin archives hosted by GitHub, Fabric, Quilt, Minecraft Forge, NeoForge, OptiFine, and Maven Central. The provider receives requests for the relevant files or versions. [Eclipse Foundation Privacy Policy](https://www.eclipse.org/legal/privacy/), [OptiFine Privacy Policy](https://optifine.net/privacy), [Sonatype Privacy Policy](https://www.sonatype.com/privacy-policy) |
+| Java, mod loaders, and libraries | The launcher checks official mod loader catalogs at startup and requests files from the relevant repositories when needed for your selected game configuration. These include Eclipse Temurin archives hosted by GitHub, Fabric, Quilt, Minecraft Forge, NeoForge, OptiFine, and Maven Central. The provider receives requests for the relevant files or versions. [Eclipse Foundation Privacy Policy](https://www.eclipse.org/legal/privacy/), [OptiFine Privacy Policy](https://optifine.net/privacy), [Sonatype Privacy Policy](https://www.sonatype.com/privacy-policy) |
 
 Services that receive a network request may also receive its source IP address, request time, and standard connection information. Third-party services, mods, and multiplayer servers you use may handle data under their own terms and privacy policies.
 

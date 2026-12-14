@@ -114,19 +114,15 @@ function createStatistics(api, localizer) {
     if (!visible) return;
     const counts = connection?.counts;
     el('online-total').textContent = counts ? count(counts.launcher + counts.game) : '—';
-    el('online-dot').classList.toggle('live', Boolean(counts));
+    el('online-dot').classList.toggle('live', Boolean(counts && connection.fresh));
     el('online-breakdown').hidden = !counts;
     if (counts) {
       el('online-launcher').textContent = count(counts.launcher);
       el('online-game').textContent = count(counts.game);
     }
-    let text = 'Checking online count…';
-    if (connection) {
-      if (!connection.configured) text = 'Online counter is not configured.';
-      else if (!counts) text = 'Online count is temporarily unavailable.';
-      else text = 'Counts active sessions from players who opted in.';
-    }
-    el('online-status').textContent = t(text);
+    const status = el('online-status');
+    status.hidden = Boolean(connection && (!counts || connection.fresh));
+    status.textContent = t(connection ? 'Last known online count' : 'Checking online count…');
     el('share-online').checked = Boolean(connection?.enabled);
     controls();
   }
@@ -153,7 +149,7 @@ function createStatistics(api, localizer) {
     try {
       updated = await api.online();
     } catch {
-      updated = { configured: connection?.configured, enabled: connection?.enabled, counts: null };
+      updated = { ...connection, fresh: false };
     } finally {
       loadingOnline = false;
     }
@@ -198,8 +194,9 @@ function createStatistics(api, localizer) {
     void api.openPrivacy().catch(() => localizer.set(el('share-online-error'), 'Could not open the privacy policy.'));
   });
   api?.onOnlineCounts(counts => {
-    if (!connection?.enabled) return;
+    if (!connection) return;
     connection.counts = counts;
+    connection.fresh = true;
     renderOnline();
   });
 

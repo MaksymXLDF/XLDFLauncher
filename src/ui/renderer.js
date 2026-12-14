@@ -10,6 +10,7 @@ const ramDisplay = mb => new Intl.NumberFormat(document.documentElement.lang, {
 }).format(mb / 1024);
 const sectionNames = { home: 'Play', mods: 'Mods', skins: 'Skins', settings: 'Settings', account: 'Account', logs: 'Logs', statistics: 'Statistics' };
 let data;
+let latestCatalog;
 let noticeTimer;
 let view = 'home';
 let optionWrites = Promise.resolve();
@@ -40,6 +41,20 @@ function renderVersionAvailability() {
   for (const [index, option] of Array.from(el('version-select').options).entries()) {
     option.disabled = !supportsLoader(data.versions[index], loader);
   }
+}
+
+function renderReleaseCatalog(versions) {
+  latestCatalog = versions;
+  if (!data) return;
+  data.versions = versions;
+  const list = el('version-select');
+  const selected = list.value || data.config.version;
+  list.replaceChildren(...versions.map(version => new Option(version.id, version.id)));
+  list.value = selected;
+  for (const option of el('loader-select').options) {
+    option.disabled = !versions.some(version => supportsLoader(version, option.value));
+  }
+  renderVersionAvailability();
 }
 
 function renderLaunchOptions() {
@@ -468,12 +483,9 @@ async function ready() {
   modBrowser.init(data.loaderNames);
   for (const [id, label] of Object.entries(data.loaderNames)) {
     const option = new Option(label, id);
-    option.disabled = !data.versions.some(version => supportsLoader(version, id));
     el('loader-select').add(option);
   }
-  for (const version of data.versions) {
-    el('version-select').add(new Option(version.id, version.id));
-  }
+  renderReleaseCatalog(latestCatalog || data.versions);
   renderSettings();
   if (data.lastLog) {
     el('log-output').textContent = data.lastLog;
@@ -630,6 +642,7 @@ el('open-mods').addEventListener('click', act(() => {
 }));
 el('open-log').addEventListener('click', act(() => api.showFolder('log')));
 if (api) {
+  api.onReleaseCatalog(renderReleaseCatalog);
   api.onModProgress(modBrowser.progress);
   api.onModDownloaded(history => {
     if (!data) return;

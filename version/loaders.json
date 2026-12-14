@@ -1,4 +1,9 @@
 {
+  "26.4": {
+    "fabric": true,
+    "forge": "67.0.5",
+    "neoforge": "26.4.0.32-beta"
+  },
   "26.3": {
     "fabric": true,
     "forge": "66.1.9",

@@ -281,9 +281,13 @@ Launcher Online|Онлайн лаунчера|Онлайн лаунчера|Onli
 In launcher|У лаунчері|В лаунчере|W launcherze|Im Launcher|Dans le lanceur
 In Minecraft|У Minecraft|В Minecraft|W Minecrafcie|In Minecraft|Dans Minecraft
 Checking online count…|Перевірка онлайну…|Проверка онлайна…|Sprawdzanie liczby online…|Online-Zahl wird geprüft…|Vérification du nombre en ligne…
-Online counter is not configured.|Лічильник онлайну ще не налаштовано.|Счётчик онлайна ещё не настроен.|Nie skonfigurowano licznika online.|Der Online-Zähler ist nicht eingerichtet.|Le compteur en ligne n’est pas configuré.
-Online count is temporarily unavailable.|Онлайн тимчасово недоступний.|Онлайн временно недоступен.|Licznik online jest chwilowo niedostępny.|Die Online-Zahl ist vorübergehend nicht verfügbar.|Le nombre en ligne est temporairement indisponible.
-Counts active sessions from players who opted in.|Враховує активні сесії гравців, які погодилися.|Учитываются активные сеансы игроков, которые согласились.|Uwzględnia aktywne sesje graczy, którzy wyrazili zgodę.|Zählt aktive Sitzungen von Spielern mit Zustimmung.|Compte les sessions actives des joueurs qui ont donné leur accord.
+Last known online count|Останні отримані дані про онлайн|Последние полученные данные об онлайне|Ostatni znany stan online|Zuletzt bekannter Online-Stand|Dernier nombre de joueurs en ligne connu
+XLDF Launcher {version} is available.|Доступна версія XLDF Launcher {version}.|Доступна версия XLDF Launcher {version}.|Dostępny jest XLDF Launcher {version}.|XLDF Launcher {version} ist verfügbar.|XLDF Launcher {version} est disponible.
+Update now|Оновити зараз|Обновить сейчас|Zaktualizuj teraz|Jetzt aktualisieren|Mettre à jour maintenant
+Update later|Оновити пізніше|Обновить позже|Zaktualizuj później|Später aktualisieren|Mettre à jour plus tard
+Times you can still postpone: {count}|Залишилося відкладень: {count}|Можно отложить ещё раз: {count}|Pozostałe odroczenia: {count}|Verbleibende Aufschübe: {count}|Reports restants : {count}
+This launcher update is now required.|Тепер потрібно оновити лаунчер.|Теперь нужно обновить лаунчер.|Aktualizacja programu jest teraz wymagana.|Dieses Launcher-Update ist jetzt erforderlich.|Cette mise à jour du lanceur est maintenant obligatoire.
+Launcher update postponed.|Оновлення лаунчера відкладено.|Обновление лаунчера отложено.|Aktualizacja została odroczona.|Das Launcher-Update wurde verschoben.|La mise à jour du lanceur est reportée.
 Count me as online|Враховувати мене в онлайні|Учитывать меня в онлайне|Uwzględniaj mnie w liczniku online|Mich als online zählen|Me compter en ligne
 Shares a temporary session ID and your current activity. You can turn this off anytime.|Надсилає тимчасовий ідентифікатор сесії та стан активності. Це можна вимкнути будь-коли.|Отправляет временный идентификатор сеанса и состояние активности. Можно отключить в любое время.|Przesyła tymczasowy identyfikator sesji i stan aktywności. Możesz to wyłączyć w każdej chwili.|Teilt eine temporäre Sitzungs-ID und den Aktivitätsstatus. Du kannst dies jederzeit deaktivieren.|Partage un identifiant temporaire de session et ton état d’activité. Tu peux désactiver cette option à tout moment.
 Privacy Policy|Політика конфіденційності|Политика конфиденциальности|Polityka prywatności|Datenschutzerklärung|Politique de confidentialité

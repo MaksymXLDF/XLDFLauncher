@@ -66,9 +66,9 @@ test('1.16.5 launches with a full local profile, custom resolution and a spaced 
   assert.ok(!full.includes('--demo'));
 });
 
-test('all 54 official profiles have intact metadata and can build Windows launch arguments', async () => {
-  assert.equal(versions.length, 54);
-  assert.equal(versions[0].id, '26.3');
+test('all bundled official profiles have intact metadata and can build Windows launch arguments', async () => {
+  assert.equal(versions.length, 55);
+  assert.equal(versions[0].id, '26.4');
   assert.equal(versions.at(-1).id, '1.12');
   assert.equal(getVersion('26.4-pre-3'), undefined);
   for (const version of versions) {

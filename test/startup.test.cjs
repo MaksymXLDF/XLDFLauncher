@@ -4,8 +4,11 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash, generateKeyPairSync } = require('node:crypto');
 const { EventEmitter } = require('node:events');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const { checkStartupRelease } = require('../src/signed-updater.cjs');
-const { createUpdates } = require('../src/updates.cjs');
+const { createUpdates, updateDecision } = require('../src/updates.cjs');
 const { signUpdate } = require('../src/update-trust.cjs');
 const { mirrorDownload } = require('../src/optifine.cjs');
 
@@ -56,4 +59,28 @@ test('the OptiFine download must target the matching official JAR', () => {
     'https://optifine.net/downloadx?f=' + filename + '&x=' + token);
   assert.throws(() => mirrorDownload('<a href="https://untrusted.example' + link + '">Download</a>', filename), /official OptiFine/);
   assert.throws(() => mirrorDownload('<a href="' + link + '">Download</a>', 'OptiFine_1.12.2_HD_U_G5.jar'), /official OptiFine/);
+});
+
+test('five update deferrals survive restarts and the next check starts the required update', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'xldf-deferrals-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'deferrals.json');
+  const release = { version: '1.4.7' };
+  const remaining = [];
+  const status = [];
+  const opened = [];
+  const prompt = async (_release, count) => { remaining.push(count); return false; };
+  for (let i = 0; i < 6; i++) {
+    const updater = new EventEmitter();
+    updater.checkForUpdates = async () => ({ isUpdateAvailable: true, updateInfo: release });
+    const controller = createUpdates(updater, () => true, update => status.push(update.kind),
+      async info => { opened.push(info); }, updateDecision(file, '1.4.6', prompt));
+    await controller.check();
+    await controller.tryInstall();
+    assert.equal(opened.length, i < 5 ? 0 : 1);
+  }
+  assert.deepEqual(remaining, [5, 4, 3, 2, 1, 0]);
+  assert.equal(status.filter(kind => kind === 'deferred').length, 5);
+  assert.equal(await updateDecision(file, '1.4.7', prompt)({ version: '1.4.8' }), false);
+  assert.equal(remaining.at(-1), 5);
 });

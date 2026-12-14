@@ -3,12 +3,13 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { createHash } = require('node:crypto');
 const os = require('node:os');
+const yauzl = require('yauzl');
 const { childPath, download, downloadGroup, unzipTo, writeAtomic, fileExists } = require('./files.cjs');
 const { getVersion, createGameFolder, versionFolder, createModsFolder, createShaderpacksFolder, supportsMods, loaderNames, selectedLoader } = require('./versions.cjs');
 const { installLoader } = require('./mod-loaders.cjs');
 const { prepareJava } = require('./java.cjs');
+const { versionProfile } = require('./release-catalog.cjs');
 const { redactStream } = require('./safe-log.cjs');
 
 const LOG4J = {
@@ -124,6 +125,23 @@ function privateLogPath(runtimeRoot, config) {
   return path.join(runtimeRoot, 'logs', config.version, config.profileMode === 'microsoft' ? 'microsoft' : 'local', 'xldf-console.log');
 }
 
+async function readWorldVersion(file, signal) {
+  const archive = await yauzl.openPromise(file, { strictFileNames: true });
+  try {
+    for await (const entry of archive.eachEntry()) {
+      signal.throwIfAborted();
+      if (entry.fileName !== 'version.json' || entry.uncompressedSize > 16_384) continue;
+      const stream = await archive.openReadStreamPromise(entry);
+      let text = '';
+      for await (const chunk of stream.setEncoding('utf8')) text += chunk;
+      const value = JSON.parse(text).world_version;
+      if (Number.isSafeInteger(value) && value > 0) return value;
+    }
+  } finally {
+    archive.close();
+  }
+}
+
 async function prepareGame(config, profile, launcherVersion, report, signal, runtimeRoot) {
   const version = getVersion(config.version);
   if (!version) throw new Error('Choose an official Minecraft release from the list.');
@@ -147,11 +165,7 @@ async function prepareGame(config, profile, launcherVersion, report, signal, run
   };
 
   report('Checking Minecraft Version', 3, version.id + ' · ' + loaderNames[loader]);
-  const bytes = await fs.readFile(path.join(__dirname, '..', 'version', version.id + '.json'));
-  if (createHash('sha1').update(bytes).digest('hex') !== version.sha1) {
-    throw new Error(`The Minecraft ${version.id} profile is corrupt. Reinstall XLDF Launcher.`);
-  }
-  const metadata = JSON.parse(bytes);
+  const { bytes, metadata } = await versionProfile(version, cache, signal);
   await writeAtomic(path.join(folder, version.id + '.json'), bytes);
   if (loader !== 'vanilla') await writeAtomic(path.join(versionDir, version.id + '.json'), bytes);
   const java = await prepareJava(config, version.javaMajor, report, signal, path.join(runtimeRoot, 'java'));
@@ -159,6 +173,8 @@ async function prepareGame(config, profile, launcherVersion, report, signal, run
   const { artifacts, natives } = planLibraries(metadata, libraryRoot, PLATFORM);
   const client = { ...metadata.downloads.client, file: path.join(versionDir, version.id + '.jar') };
   await downloadGroup([client, ...artifacts, ...natives], groupProgress('Game and libraries', 20, 53), signal);
+  const worldVersion = version.url ? await readWorldVersion(client.file, signal).catch(() => undefined) : undefined;
+  signal.throwIfAborted();
   let launchMetadata = metadata;
   let classFiles = artifacts.map(item => item.file);
   if (loader !== 'vanilla') {
@@ -215,7 +231,7 @@ async function prepareGame(config, profile, launcherVersion, report, signal, run
     if (process.platform === 'win32' && args.join(' ').length + java.length > 30000) {
       throw new Error('The Minecraft folder path is too long. Choose a shorter path in Settings.');
     }
-    return { java, args, game, loader, cleanup, logFile: privateLogPath(runtimeRoot, config) };
+    return { java, args, game, loader, cleanup, worldVersion, logFile: privateLogPath(runtimeRoot, config) };
   } catch (error) {
     await cleanup();
     throw error;

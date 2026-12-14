@@ -153,7 +153,8 @@ async function previousPreferences(gameDir, readOptions, checkWelcome) {
   return result;
 }
 
-async function beginOptionsSync(config, game) {
+async function beginOptionsSync(config, game, version = dataVersions[config.version]) {
+  if (!Number.isSafeInteger(version)) return async () => {};
   const optionFile = path.join(game, 'options.txt');
   const sharedFile = path.join(config.gameDir, '.xldf-minecraft-options.json');
   const stored = await readFile(sharedFile);
@@ -175,16 +176,16 @@ async function beginOptionsSync(config, game) {
 
   const existing = entries(original || '');
   const shared = sharedPreferences(new Map(Object.entries(state || {})));
-  const checkWelcome = !shared.has('onboardAccessibility') && dataVersions[config.version] >= dataVersions['1.19.4'];
+  const checkWelcome = !shared.has('onboardAccessibility') && version >= dataVersions['1.19.4'];
   if (state === null || checkWelcome) {
     for (const [key, value] of await previousPreferences(config.gameDir, state === null, checkWelcome)) {
       shared.set(key, value);
     }
   }
   let baseline = sharedPreferences(existing);
-  const projected = preferencesForVersion(shared, dataVersions[config.version], existing, baseline);
+  const projected = preferencesForVersion(shared, version, existing, baseline);
   if (projected.size) {
-    if (!existing.has('version')) projected.set('version', String(dataVersions[config.version]));
+    if (!existing.has('version')) projected.set('version', String(version));
     const changed = [...projected].some(([key, value]) => existing.get(key) !== value);
     if (changed) await writeAtomic(optionFile, mergeOptions(original || '', projected));
     baseline = sharedPreferences(new Map([...existing, ...projected]));

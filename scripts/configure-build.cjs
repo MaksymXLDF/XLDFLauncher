@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { validClientId } = require('../src/account.cjs');
 const { updateKey } = require('../src/update-trust.cjs');
-const { onlineOrigin } = require('../src/online.cjs');
+const { PROJECT_ORIGIN, onlineOrigin } = require('../src/online.cjs');
 
 function configureBuild(env = process.env) {
   const clientId = (env.XLDF_MSA_CLIENT_ID || '').trim();
@@ -24,7 +24,8 @@ function configureBuild(env = process.env) {
   const onlineUrl = onlineOrigin(env.XLDF_ONLINE_URL);
   if (env.XLDF_ONLINE_URL?.trim() && !onlineUrl) throw new Error('XLDF_ONLINE_URL must be an HTTPS workers.dev origin.');
 
-  const config = { clientId, githubRepository, updatePublicKey, onlineUrl };
+  const defaultOnline = githubRepository.toLowerCase() === 'maksymxldf/xldflauncher' ? PROJECT_ORIGIN : '';
+  const config = { clientId, githubRepository, updatePublicKey, onlineUrl: onlineUrl || defaultOnline };
   fs.writeFileSync(path.join(__dirname, '..', 'src', 'build-config.json'), JSON.stringify(config));
   return config;
 }

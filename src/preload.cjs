@@ -10,6 +10,7 @@ const subscribe = (name, listener) => {
 
 contextBridge.exposeInMainWorld('xldf', {
   state: () => invoke('state'),
+  onReleaseCatalog: listener => subscribe('releaseCatalog', listener),
   stats: () => invoke('stats'),
   openPrivacy: () => invoke('openPrivacy'),
   online: () => invoke('online'),
